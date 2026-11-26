@@ -1,0 +1,10 @@
+.gradle
+build
+bin
+.env
+.env.*
+*.log
+db
+scripts
+load-tests
+src/main/resources/application-local.*

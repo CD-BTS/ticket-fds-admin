@@ -30,6 +30,26 @@ cp .env.example .env      # Windows PowerShell: Copy-Item .env.example .env
 npm run dev
 ```
 
+## 배포 (#65)
+
+운영 이미지는 `backend/Dockerfile`(JRE 17, 비root)과 `frontend/Dockerfile`(Vite 빌드 + nginx, `/api` → BTS)로 만듭니다.
+설정과 비밀값은 모두 환경변수로 받으며 이미지에 넣지 않습니다.
+
+Demo·AI와 함께 띄우는 통합 구성(Docker Compose, 리버스 프록시, 내부망)은
+[ticket-fds-demo-ticketing `deploy/`](https://github.com/CD-BTS/ticket-fds-demo-ticketing/tree/dev/deploy)에 있습니다.
+비밀값 생성, 인증서, 관리자 화면 접속(127.0.0.1 + SSH 터널), 백업 방법도 그 문서에 있습니다.
+
+| 환경변수 | 내용 |
+|---|---|
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | BTS MySQL. MySQL은 UTC(`--default-time-zone=+00:00`)로 띄웁니다 |
+| `BTS_API_KEY_HASHES` | 서비스 키 SHA-256 (`{"demo-ticketing":"<hex>"}`) |
+| `BTS_ADMIN_API_KEYS` | 관리자 키 SHA-256 (`[{"hash":"<hex>","allServices":true,"services":[]}]`) |
+| `AI_ENABLED`, `AI_BASE_URL` | AI 평가 연동. AI 서버는 내부망에만 둡니다 |
+
+**기존 DB:** 새 DB는 `backend/db/schema.sql`만 적용하면 됩니다. 데이터가 있는 DB는 `backend/db/manual/`을 번호 순서대로
+(`038` → `040` → `056` → `062` → `063` → `067`) 한 번씩 적용합니다. 각 파일 머리말의 적용 조건을 확인하고, 적용 전에 백업합니다.
+이전 개발용 `backend/docker-compose.yml`은 MySQL을 `TZ=Asia/Seoul`로 띄웠으므로, 옮겨 오는 데이터의 시각이 UTC인지 확인합니다(#49 PR 본문의 확인 SQL).
+
 ## 협업 규칙
 
 브랜치·커밋·PR 규칙은 [docs/convention.md](docs/convention.md)를 따릅니다.
