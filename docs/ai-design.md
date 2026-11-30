@@ -85,7 +85,7 @@ Demo, BTS, ticket-fds-ai(`fds-if-v4.0.0`, 로컬 uvicorn)를 함께 띄우고 `A
 - **평가 이력:** 이벤트가 들어올 때마다 다시 평가해서, 연속으로 시도하는 사용자는 짧은 간격으로 평가 이력이 여러 건 쌓입니다. Credit이 바뀌지 않아도 `credit_history`가 남는 것은 기존 `CreditEvaluationService` 동작입니다.
 - **동시성:** Credit 평가(자동, 수동)와 관람 이력 변경은 `user_account` → `user_credit` 행 잠금으로 직렬화됩니다(#63). `UserCredit`에 낙관적 잠금은 없으므로, 이 잠금 순서를 따르지 않는 새 갱신 경로를 추가하면 마지막 쓰기가 남습니다.
 - **감점 중복:** 같은 신호가 두 번 감점됩니다. 간격 분산은 AI Feature와 룰 감점에 모두 반영되고, 카드 공유도 AI Feature(`cardReuseCount`)와 룰(`user_card`)에 모두 반영됩니다.
-- **IP 룰 감점의 데이터 의존:** 예매 시도(`BOOKING_ATTEMPT`) 이벤트에 `metadata.ipAddress`가 있어야 적용됩니다. ticket-fds-demo-ticketing은 현재 `BOOKING` 이벤트에만 IP를 넣으므로, 시도 이벤트에 IP를 싣기 전까지는 감점되지 않습니다.
+- **IP 룰 감점의 데이터 의존:** 예매 시도(`BOOKING_ATTEMPT`) 이벤트에 `metadata.ipAddress`가 있어야 적용됩니다. ticket-fds-demo-ticketing은 클라이언트 요청으로 생긴 시도 단계(시작, 단계 보고)에 `ipAddress`를 넣고, 서버 내부에서 생긴 단계(선점 만료 등)에는 넣지 않습니다. 시도 이벤트에 IP를 넣지 않는 서비스는 이 감점이 적용되지 않습니다.
 - **룰 감점 반영 시점:** 카드·IP 감점은 Credit을 평가할 때(AI 평가 반영, 수동 평가) 계산되어 `dynamic_penalty`에 저장되고 다음 평가까지 유지됩니다. 같은 카드를 쓴 다른 계정이 늘어나도 기존 계정의 Credit은 그 계정의 다음 평가 때 바뀝니다. IP 감점도 10분이 지났다고 바로 풀리지 않습니다.
 - **Credit 재산출 실패:** 재시도하지 않습니다. 그 사용자의 다음 평가(새 이벤트)까지 Credit이 갱신되지 않습니다. 정책 판정은 최신 이상 점수를 직접 읽으므로 점수 조건은 반영됩니다.
 - **평가 유효 기간:** 없습니다. 이후 이벤트가 없으면 마지막 이상 점수가 계속 쓰입니다.
