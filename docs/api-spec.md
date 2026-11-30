@@ -182,11 +182,11 @@ X-API-Key: <서비스에 발급한 키>
 | serviceId | 필수, 공백 불가, 최대 50자, 인증 서비스와 일치 |
 | externalEventId | 필수, 공백 불가, 최대 100자 |
 | userId | 필수, 공백 불가, 최대 50자, 같은 서비스의 BTS 사용자 |
-| eventType | 필수, BOOKING / CANCEL / CHECK_IN만 허용 |
-| bookingId | 최대 100자, BOOKING·CANCEL에서는 필수이며 공백 불가 |
+| eventType | 필수, BOOKING / CANCEL / CHECK_IN / BOOKING_ATTEMPT만 허용 |
+| bookingId | 최대 100자, BOOKING·CANCEL에서는 필수이며 공백 불가. BOOKING_ATTEMPT에서는 필요 없음 |
 | ticketId | 최대 100자, CHECK_IN에서는 필수이며 공백 불가 |
 | occurredAt | 필수, ISO 8601 문자열, UTC 오프셋 필수(Z, +00:00, +09:00 등), UTC 정규화 후 MySQL DATETIME 범위(1000~9999년), 소수 초는 밀리초(3자리)까지 허용하고 그보다 정밀한 0이 아닌 값은 거부 |
-| metadata | 선택, JSON Object 또는 null, 추가 속성 허용, 중첩 객체·배열 지원 |
+| metadata | 선택(BOOKING_ATTEMPT에서는 필수), JSON Object 또는 null, 추가 속성 허용, 중첩 객체·배열 지원 |
 | metadata.bookingDurationSeconds | 제공 시 0 이상의 숫자. 문자열·boolean·null은 거부 |
 | metadata.deviceChanged | 제공 시 boolean. 문자열·숫자·null은 거부 |
 
@@ -233,6 +233,70 @@ X-API-Key: <서비스에 발급한 키>
 | 예상하지 못한 내부 오류 | 500 / INTERNAL_SERVER_ERROR |
 
 기존 `build` 및 `mysqlTest` 명령에 이벤트 테스트가 포함됩니다. MySQL 테스트는 BOOKING·CANCEL·CHECK_IN 저장, JSON과 발생 시각 조회, 재전송 및 내용 충돌, 인증·사용자 검증, 동일/다른 내용의 동시 요청을 검증합니다. 실행별 임의 서비스의 이벤트를 먼저 정리하고 해당 테스트 사용자·Credit을 정리합니다. 기존 데이터와 테이블·볼륨은 초기화하지 않습니다. AUTO_INCREMENT 번호는 테스트 실행 중 소비될 수 있습니다.
+
+### BOOKING_ATTEMPT 이벤트
+
+예매 시도의 단계 전환을 기록하는 이벤트입니다. AI Feature `bookingCount`, `avgBookingInterval`, `bookingIntervalVariance`가 이 이벤트로 계산되므로, 보내지 않는 서비스의 사용자는 AI 평가가 `INSUFFICIENT_DATA`로 끝납니다. 최상위 `bookingId`, `ticketId`는 필요 없고 `metadata`가 필수입니다. 아래 규칙을 하나라도 어기면 400 / `INVALID_REQUEST`입니다(`AttemptMetadata`).
+
+| metadata 키 | 조건 |
+| --- | --- |
+| attemptId | 필수, 소문자 표준 형식 UUID 문자열. 한 번의 예매 시도 전체에 같은 값 |
+| transitionId | 필수, 공백만으로 구성될 수 없는 문자열, 최대 100자 |
+| concertId | 필수, 공백만으로 구성될 수 없는 문자열, 최대 50자 |
+| stage | 필수, STARTED / CAPTCHA / QUEUE / SEAT_SELECTION / SEAT_HOLD / PAYMENT / COMPLETED |
+| status | 필수, ENTERED / SUCCEEDED / REJECTED / FAILED / ABANDONED / EXPIRED |
+| sequence | 필수, 1 이상의 정수 |
+| source | 필수, SERVER 또는 CLIENT_REPORT |
+| recordedAt | 필수, 오프셋을 포함한 ISO 8601 문자열 |
+| bookingId | stage가 COMPLETED일 때 필수, 공백만으로 구성될 수 없는 문자열 |
+| ipAddress | 선택, 문자열. Credit의 IP 집중도 룰 감점(최근 10분 같은 IP의 고유 시도 수)에 사용 |
+
+- STARTED의 status는 ENTERED 또는 ABANDONED만 허용하고, STARTED / ENTERED는 sequence가 1이어야 합니다.
+- COMPLETED의 status는 SUCCEEDED만 허용합니다.
+- 한 시도의 단계 이벤트는 도착 순서와 관계없이 sequence가 가장 큰 이벤트를 마지막 상태로 봅니다.
+- 멱등성 키와 재전송 규칙은 다른 이벤트와 같습니다.
+
+```json
+{
+  "serviceId": "ticket-service-a",
+  "externalEventId": "attempt-event-1",
+  "userId": "c4825ba5-5692-44eb-9882-a8abf733008e",
+  "eventType": "BOOKING_ATTEMPT",
+  "occurredAt": "2026-11-24T05:00:00.123Z",
+  "metadata": {
+    "attemptId": "0b0f3c1e-6f0b-4c53-9a53-2f2b0a8a4d11",
+    "transitionId": "0b0f3c1e-6f0b-4c53-9a53-2f2b0a8a4d11:1",
+    "concertId": "c1",
+    "stage": "STARTED",
+    "status": "ENTERED",
+    "sequence": 1,
+    "source": "SERVER",
+    "recordedAt": "2026-11-24T05:00:00.123Z"
+  }
+}
+```
+
+### 외부 서비스가 제공하는 metadata
+
+아래 키는 형식상 선택이며 없어도 이벤트는 저장됩니다. 다만 해당 기능이 동작하지 않습니다. 이 표에 없는 키는 그대로 저장·반환만 합니다.
+
+| metadata 키 | 이벤트 | 형식 | 쓰이는 곳 / 없을 때 |
+| --- | --- | --- | --- |
+| ticketIds | BOOKING, CANCEL | 문자열 배열, 각 100자 이하 | 티켓 단위 관람 이력. BOOKING에 없으면 이력을 만들지 않아 NO_SHOW 판정·Credit 반영이 되지 않음 |
+| concertId | 전체 | 문자열, 50자 이하 | 공연별 관리자 통계, 공연 시각 조회. `PUT /api/v1/concerts/{concertId}`의 ID와 대소문자까지 같아야 함 |
+| performanceStartsAt, performanceEndsAt | BOOKING, CHECK_IN | 오프셋을 포함한 ISO 8601 | 관람 이력의 공연 시각. 없으면 등록된 공연 정보를 쓰고, 종료 시각을 알 수 없으면 NO_SHOW 판정을 하지 않음 |
+| paymentIdentifier | BOOKING | 문자열 | AI Feature `cardReuseCount`, 카드 공유 룰 감점. 없으면 1 / 감점 없음 |
+| ipAddress | BOOKING | 문자열 | AI Feature `ipBookingDensity`. 없으면 1 |
+| ipAddress | BOOKING_ATTEMPT | 문자열 | IP 집중도 룰 감점. 없으면 감점 없음 |
+| bookingDurationSeconds, deviceChanged | 전체 | 0 이상의 숫자 / boolean | 형식만 검증하고 저장. 현재 Feature·Credit 계산에 쓰이지 않음 |
+
+### 결제 식별자와 IP
+
+- BTS는 `paymentIdentifier`와 `ipAddress`를 **같은 서비스 안에서 문자열이 일치하는지**로만 비교합니다. 형식을 해석하지 않습니다.
+- `paymentIdentifier`에는 카드번호·계좌번호 원문을 넣지 않습니다. 같은 결제수단이면 계정이 달라도 항상 같은 값이 되는 **가명 식별자**(예: PG사의 결제수단 식별값을 서비스 비밀키로 HMAC한 값)를 외부 서비스가 만들어 보냅니다. 앞뒤 공백 없이 보냅니다.
+- 두 값은 `behavior_event.metadata`에 받은 그대로 저장되고 이벤트 조회 API와 관리자 조회에 그대로 반환됩니다. BTS가 해시로 바꿔 저장하는 것은 카드 공유 룰 감점용 `user_card`뿐입니다. 이벤트를 수정·삭제하는 API는 없습니다.
+- `ipAddress`는 BOOKING과 BOOKING_ATTEMPT에서 같은 표기를 써야 합니다. 프록시 뒤에 있는 서비스는 실제 클라이언트 IP를 보내야 하며, 그러지 않으면 모든 계정이 같은 IP로 집계됩니다.
+- 다른 서비스가 같은 값을 보내도 합산하지 않습니다.
 
 ## 공통 오류 코드 및 메시지
 
@@ -294,7 +358,7 @@ User/Event MVC 및 MySQL 테스트에서 HTTP 상태·코드·메시지를 함�
 | 조건 | 규칙 |
 |---|---|
 | page, size, sort | 공통 페이지 규칙 |
-| eventType | 선택. BOOKING, CANCEL, CHECK_IN |
+| eventType | 선택. BOOKING, CANCEL, CHECK_IN, BOOKING_ATTEMPT |
 | from | 선택. 발생 시각 하한 포함 |
 | to | 선택. 발생 시각 상한 미포함 |
 
@@ -845,6 +909,49 @@ Credit         = round(max(0, min(100, BaseCredit − DynamicPenalty)))   변경
 | 2 | Credit < 20 또는 anomalyScore ≥ 0.70 | `DELAY` |
 | 3 | Credit < 40 또는 anomalyScore ≥ **0.50** | `REQUIRE_CAPTCHA` (이전: 0.40) |
 | 4 | 그 외 | `ALLOW` |
+
+### POST /api/v1/users/{userId}/policy-decisions
+
+외부 서비스가 제재를 적용할 지점에서 호출합니다. 서비스 키 `X-API-Key`가 필요합니다. 호출할 때마다 `policy_decision` 행이 새로 생기며 멱등 키는 없습니다.
+
+| 필드 | 조건 |
+| --- | --- |
+| context | 필수. 앞뒤 공백을 뗀 값이 `QUEUE_JOIN` 또는 `BOOKING_ATTEMPT`. 판정 기준은 두 값이 같고 기록에만 쓰임 |
+| concertId | 선택, 최대 50자. 없거나 공백이면 공연 정보 없이 기록 |
+
+성공은 HTTP 201 / `COMMON_201`이며 message는 "대응 정책이 결정되었습니다."입니다.
+
+```json
+{
+  "success": true,
+  "code": "COMMON_201",
+  "data": {
+    "decisionId": 123,
+    "userId": "c4825ba5-5692-44eb-9882-a8abf733008e",
+    "context": "QUEUE_JOIN",
+    "creditScore": 31,
+    "anomalyScore": 0.68,
+    "action": "REQUIRE_CAPTCHA",
+    "reason": "의심 사용자 판정: 추가 인증을 통한 자동화 여부 검증",
+    "decidedAt": "2026-11-24T05:01:00Z",
+    "concertId": "c1"
+  },
+  "message": "대응 정책이 결정되었습니다."
+}
+```
+
+`creditScore`와 `anomalyScore`는 결정 당시의 값입니다. AI 평가가 없으면 `anomalyScore`는 null입니다. `action`은 `ALLOW`, `REQUIRE_CAPTCHA`, `DELAY`, `RESTRICT` 중 하나입니다.
+
+| 상황 | HTTP / code |
+| --- | --- |
+| context 누락·공백, concertId 50자 초과, JSON 오류 | 400 / INVALID_REQUEST |
+| context가 허용 값이 아님 | 400 / INVALID_CONTEXT |
+| 키 누락·인증 실패 | 401 / UNAUTHORIZED |
+| 다른 서비스의 사용자, 관리자 키 사용 | 403 / FORBIDDEN |
+| 사용자 없음 | 404 / USER_NOT_FOUND |
+| 사용자에게 Credit 행이 없음 | 404 / CREDIT_NOT_FOUND |
+
+다른 사용자 API는 다른 서비스의 사용자를 404 / `USER_NOT_FOUND`로 숨기지만 이 API는 403을 반환합니다.
 
 `anomalyScore`는 매크로일 확률이 아니며, 모델 버전이 다르면 값의 눈금이 다릅니다. 현재 정책과 Credit 계산은 `model_version`을 구분하지 않고 최신 평가를 읽습니다. AI 연동 시 처리해야 할 사항은 위 보고서의 "후속 연동 확인 사항"에 정리했습니다.
 
