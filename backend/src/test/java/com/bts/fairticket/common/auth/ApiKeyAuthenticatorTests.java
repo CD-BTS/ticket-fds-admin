@@ -51,4 +51,43 @@ class ApiKeyAuthenticatorTests {
 		assertThrows(IllegalStateException.class,
 				() -> new ApiKeyAuthenticator("{\"a\":\"" + hash + "\",\"a\":\"" + hash + "\"}"));
 	}
+
+	@Test
+	void acceptsTwoKeysPerServiceForRotation() {
+		String current = ApiKeyTestSupport.randomKey();
+		String previous = ApiKeyTestSupport.randomKey();
+		String other = ApiKeyTestSupport.randomKey();
+		var authenticator = new ApiKeyAuthenticator("{\"service-a\":[\"" + ApiKeyTestSupport.hash(current) + "\",\""
+				+ ApiKeyTestSupport.hash(previous) + "\"],\"service-b\":\"" + ApiKeyTestSupport.hash(other) + "\"}");
+		assertEquals("service-a", authenticator.authenticate(current));
+		assertEquals("service-a", authenticator.authenticate(previous));
+		assertEquals("service-b", authenticator.authenticate(other));
+		assertThrows(ApiException.class, () -> authenticator.authenticate(ApiKeyTestSupport.randomKey()));
+	}
+
+	@Test
+	void rejectsInvalidRotationLists() {
+		String a = ApiKeyTestSupport.hash(ApiKeyTestSupport.randomKey());
+		String b = ApiKeyTestSupport.hash(ApiKeyTestSupport.randomKey());
+		String c = ApiKeyTestSupport.hash(ApiKeyTestSupport.randomKey());
+		for (String invalid : new String[] {
+				"{\"s\":[]}",                                                  // 키 없음
+				"{\"s\":[\"" + a + "\",\"" + b + "\",\"" + c + "\"]}",            // 3개 이상
+				"{\"s\":[\"" + a + "\",\"" + a + "\"]}",                          // 같은 서비스 안 중복
+				"{\"s\":[\"" + a + "\"],\"t\":\"" + a + "\"}",                    // 서비스 간 중복
+				"{\"s\":[\"" + a + "\",1]}",                                    // 문자열 아님
+				"{\"s\":[[\"" + a + "\"]]}",                                    // 중첩 배열
+				"{\"s\":null}"}) {
+			assertThrows(IllegalStateException.class, () -> new ApiKeyAuthenticator(invalid), invalid);
+		}
+	}
+
+	@Test
+	void adminKeyMustDifferFromEveryRotatedServiceKey() {
+		String a = ApiKeyTestSupport.hash(ApiKeyTestSupport.randomKey());
+		String b = ApiKeyTestSupport.hash(ApiKeyTestSupport.randomKey());
+		String services = "{\"s\":[\"" + a + "\",\"" + b + "\"]}";
+		String admin = "[{\"hash\":\"" + b + "\",\"allServices\":true,\"services\":[]}]";
+		assertThrows(IllegalStateException.class, () -> new AdminApiKeyAuthenticator(admin, services));
+	}
 }

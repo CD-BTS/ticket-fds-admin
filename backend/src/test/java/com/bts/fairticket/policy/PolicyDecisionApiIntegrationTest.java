@@ -83,13 +83,14 @@ class PolicyDecisionApiIntegrationTest {
     }
 
     @Test
-    @DisplayName("[403] 타 서비스의 유저에 대해 정책 결정을 요청하면 FORBIDDEN 발생")
-    void decidePolicy_Forbidden_DifferentService() throws Exception {
+    @DisplayName("[404] 타 서비스의 유저에 대해 정책 결정을 요청하면 없는 사용자와 같은 USER_NOT_FOUND")
+    void decidePolicy_NotFound_DifferentService() throws Exception {
         // Given: 'other-service' 소속 유저
         UserAccount user = new UserAccount("other-user-1", "other-service", "ext-2");
         UserAccount savedUser = userAccountRepository.saveAndFlush(user);
         userCreditRepository.saveAndFlush(new UserCredit(savedUser));
 
+        long decisionsBefore = policyDecisionRepository.count();
         String jsonBody = "{\"context\":\"BOOKING_ATTEMPT\"}";
 
         // When & Then: 인증된 서비스는 'service-1'
@@ -98,8 +99,11 @@ class PolicyDecisionApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(jsonBody))
                 .andDo(print())
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+
+        // 정책 결정이 저장되지 않는다.
+        org.junit.jupiter.api.Assertions.assertEquals(decisionsBefore, policyDecisionRepository.count());
     }
 
     @Test

@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import tools.jackson.core.StreamReadFeature;
@@ -21,10 +20,8 @@ public class AdminApiKeyAuthenticator {
 		try {
 			var mapper = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
 			List<Credential> parsed = mapper.readValue(configuration, new TypeReference<List<Credential>>() { });
-			Map<String, String> serviceHashes = mapper.readValue(serviceConfiguration,
-					new TypeReference<Map<String, String>>() { });
 			Set<String> hashes = new HashSet<>();
-			serviceHashes.values().forEach(hash -> hashes.add(hash.toLowerCase(java.util.Locale.ROOT)));
+			ApiKeyAuthenticator.parseServiceHashes(serviceConfiguration).values().forEach(hashes::addAll);
 			if (parsed == null) throw new IllegalArgumentException();
 			for (Credential credential : parsed) {
 				if (credential == null || credential.hash() == null

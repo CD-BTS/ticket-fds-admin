@@ -28,6 +28,8 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class EventServiceTests {
+	private static final MetadataPseudonymizer NO_PSEUDONYM = new MetadataPseudonymizer("");
+
 	@Mock private BehaviorEventRepository events;
 	@Mock private UserAccountRepository users;
 	@Mock private com.bts.fairticket.credit.service.BookingHistoryService bookingHistory;
@@ -96,7 +98,7 @@ class EventServiceTests {
 	@Test
 	void serviceMismatchIsForbiddenBeforeStartingTransaction() {
 		var error = assertThrows(ApiException.class,
-				() -> new EventService(transaction).collect(request(EventType.BOOKING), "other"));
+				() -> new EventService(transaction, NO_PSEUDONYM).collect(request(EventType.BOOKING), "other"));
 		assertEquals(ResponseCode.FORBIDDEN, error.getResponseCode());
 		verifyNoInteractions(transaction);
 	}
@@ -148,20 +150,44 @@ class EventServiceTests {
 		var request = request(EventType.BOOKING);
 		var result = new EventRegistrationTransaction.RegistrationResult(
 				com.bts.fairticket.behavior.dto.EventResponse.from(event(request)), false);
-		when(transaction.register(request)).thenThrow(new DataIntegrityViolationException("test collision"));
-		when(transaction.findExisting(request)).thenReturn(Optional.of(result));
-		assertSame(result, new EventService(transaction).collect(request, "service"));
+		when(transaction.register(request, null)).thenThrow(new DataIntegrityViolationException("test collision"));
+		when(transaction.findExisting(request, null)).thenReturn(Optional.of(result));
+		assertSame(result, new EventService(transaction, NO_PSEUDONYM).collect(request, "service"));
 		var order = inOrder(transaction);
-		order.verify(transaction).register(request);
-		order.verify(transaction).findExisting(request);
+		order.verify(transaction).register(request, null);
+		order.verify(transaction).findExisting(request, null);
 	}
 
 	@Test
 	void unresolvedDatabaseConstraintBecomes409() {
 		var request = request(EventType.BOOKING);
-		when(transaction.register(request)).thenThrow(new DataIntegrityViolationException("test constraint"));
-		when(transaction.findExisting(request)).thenReturn(Optional.empty());
+		when(transaction.register(request, null)).thenThrow(new DataIntegrityViolationException("test constraint"));
+		when(transaction.findExisting(request, null)).thenReturn(Optional.empty());
 		assertEquals(ResponseCode.DATA_CONFLICT, assertThrows(ApiException.class,
-				() -> new EventService(transaction).collect(request, "service")).getResponseCode());
+				() -> new EventService(transaction, NO_PSEUDONYM).collect(request, "service")).getResponseCode());
+	}
+
+	@Test
+	void storesPseudonymizedMetadataAndAcceptsReplayOfRawStoredEvent() {
+		var pseudonymizer = new MetadataPseudonymizer(java.util.Base64.getEncoder().encodeToString(new byte[32]));
+		var raw = new EventRequest("service", "external", "user", EventType.BOOKING, "booking", null,
+				"2026-10-10T19:30:00Z", Map.of("paymentIdentifier", "card-1", "ipAddress", "203.0.113.7", "n", 1));
+		var tokenized = pseudonymizer.apply("service", raw.metadata());
+		var expectedStored = new EventRequest("service", "external", "user", EventType.BOOKING, "booking", null,
+				raw.occurredAt(), tokenized);
+		var result = new EventRegistrationTransaction.RegistrationResult(
+				com.bts.fairticket.behavior.dto.EventResponse.from(event(expectedStored)), true);
+		when(transaction.register(expectedStored, raw.metadata())).thenReturn(result);
+		assertSame(result, new EventService(transaction, pseudonymizer).collect(raw, "service"));
+		verify(transaction).register(expectedStored, raw.metadata());
+
+		// 가명화 도입 전에 원문으로 저장된 이벤트를 같은 내용으로 재전송하면 409가 아니라 기존 이벤트를 돌려준다.
+		when(events.findByServiceIdAndExternalEventId("service", "external")).thenReturn(Optional.of(event(raw)));
+		var tx = new EventRegistrationTransaction(events, users, bookingHistory);
+		assertFalse(tx.findExisting(expectedStored, raw.metadata()).orElseThrow().created());
+		// 토큰으로 저장된 이벤트도 같은 이벤트다.
+		when(events.findByServiceIdAndExternalEventId("service", "external")).thenReturn(Optional.of(event(expectedStored)));
+		assertFalse(tx.findExisting(expectedStored, raw.metadata()).orElseThrow().created());
+		verify(events, never()).saveAndFlush(any());
 	}
 }

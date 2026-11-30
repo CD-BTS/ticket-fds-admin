@@ -44,12 +44,11 @@ public class PolicyDecisionService {
         if (userId == null || userId.isBlank()) {
             throw new ApiException(ResponseCode.INVALID_REQUEST);
         }
+        // 다른 서비스의 사용자는 없는 사용자와 같은 404로 응답한다. 403으로 구분하면 UUID의 존재 여부가 드러난다.
+        // 다른 사용자 API(이벤트, Credit, 재평가)와 같은 규칙이다.
         UserAccount user = userAccountRepository.findById(userId)
+                .filter(found -> authenticatedService == null || authenticatedService.equals(found.getServiceId()))
                 .orElseThrow(() -> new ApiException(ResponseCode.USER_NOT_FOUND));
-
-        if (authenticatedService != null && !authenticatedService.equals(user.getServiceId())) {
-            throw new ApiException(ResponseCode.FORBIDDEN);
-        }
 
         // 3. UserCredit 조회
         UserCredit userCredit = userCreditRepository.findById(userId)

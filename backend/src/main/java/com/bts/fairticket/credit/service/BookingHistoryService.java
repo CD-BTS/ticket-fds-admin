@@ -106,7 +106,7 @@ public class BookingHistoryService {
      *
      * @return 결제 식별자가 문자열이 아니거나 떼어낸 뒤 비어 있으면 null
      */
-    static String cardHash(String serviceId, Map<String, Object> metadata) {
+    public static String cardHash(String serviceId, Map<String, Object> metadata) {
         if (serviceId == null || metadata == null || !(metadata.get("paymentIdentifier") instanceof String raw)) {
             return null;
         }
