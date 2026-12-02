@@ -30,14 +30,14 @@ cp .env.example .env      # Windows PowerShell: Copy-Item .env.example .env
 npm run dev
 ```
 
-## 배포 (#65)
+## 배포
 
 운영 이미지는 `backend/Dockerfile`(JRE 17, 비root)과 `frontend/Dockerfile`(Vite 빌드 + nginx, `/api` → BTS)로 만듭니다.
 설정과 비밀값은 모두 환경변수로 받으며 이미지에 넣지 않습니다.
 
-Demo·AI와 함께 띄우는 통합 구성(Docker Compose, 리버스 프록시, 내부망)은
-[ticket-fds-demo-ticketing `deploy/`](https://github.com/CD-BTS/ticket-fds-demo-ticketing/tree/dev/deploy)에 있습니다.
-비밀값 생성, 인증서, 관리자 화면 접속(127.0.0.1 + SSH 터널), 백업 방법도 그 문서에 있습니다.
+BTS·AI·관리자 화면을 한 서버에 띄우는 구성(Docker Compose, TLS 리버스 프록시, 내부망)은 [deploy/](deploy/README.md)에 있습니다.
+비밀값 생성, 인증서, 고객사 서비스 키 발급·교체(`deploy/service-key.sh`), 관리자 화면 접근 제한, 백업, 기존 DB 옮기기도 그 문서에 있습니다.
+티켓팅 서비스(시연용 Demo 포함)는 이 구성에 들어가지 않고 각자 서버에서 BTS API를 HTTPS로 호출합니다.
 
 | 환경변수 | 내용 |
 |---|---|
