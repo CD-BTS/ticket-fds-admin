@@ -26,11 +26,14 @@ public class ApiKeyFilter extends OncePerRequestFilter {
 	private final AdminApiKeyAuthenticator adminAuthenticator;
 	private final ApiKeyAuthenticator authenticator;
 	private final JsonMapper jsonMapper;
+	private final ServiceRateLimiter rateLimiter;
 
-	public ApiKeyFilter(ApiKeyAuthenticator authenticator, AdminApiKeyAuthenticator adminAuthenticator, JsonMapper jsonMapper) {
+	public ApiKeyFilter(ApiKeyAuthenticator authenticator, AdminApiKeyAuthenticator adminAuthenticator, JsonMapper jsonMapper,
+			ServiceRateLimiter rateLimiter) {
 		this.authenticator = authenticator;
 		this.adminAuthenticator = adminAuthenticator;
 		this.jsonMapper = jsonMapper;
+		this.rateLimiter = rateLimiter;
 	}
 
 	@Override
@@ -67,6 +70,12 @@ public class ApiKeyFilter extends OncePerRequestFilter {
 			} else {
 				service = authenticator.authenticate(key);
 				if (adminPath) throw new ApiException(ResponseCode.FORBIDDEN);
+				// 서비스별 요청 제한. 인증에 성공한 서비스 요청만 센다(관리자 요청과 인증 실패는 세지 않음).
+				long retryAfter = rateLimiter.tryAcquire(service);
+				if (retryAfter > 0) {
+					response.setHeader("Retry-After", Long.toString(retryAfter));
+					throw new ApiException(ResponseCode.TOO_MANY_REQUESTS);
+				}
 			}
 		} catch (ApiException exception) {
 			ResponseCode code = exception.getResponseCode();

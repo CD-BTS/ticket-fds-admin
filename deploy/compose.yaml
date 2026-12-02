@@ -59,6 +59,9 @@ services:
       BTS_PSEUDONYM_KEY: ${BTS_PSEUDONYM_KEY:?}
       # 가명화 이전 DB를 옮겨 왔을 때 한 번만 true로 기동한다(README "기존 DB 옮기기").
       BTS_PSEUDONYM_BACKFILL: ${BTS_PSEUDONYM_BACKFILL:-false}
+      # 서비스 키별 요청 제한. 넘으면 429 + Retry-After (README)
+      BTS_RATE_LIMIT_PER_SECOND: ${BTS_RATE_LIMIT_PER_SECOND:-100}
+      BTS_RATE_LIMIT_BURST: ${BTS_RATE_LIMIT_BURST:-200}
       AI_ENABLED: "true"
       AI_BASE_URL: http://ai:8000
     healthcheck:

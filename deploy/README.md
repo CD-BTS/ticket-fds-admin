@@ -120,6 +120,12 @@ BTS API, AI 서버, 관리자 화면을 한 서버에 Docker Compose로 띄우�
 
 compose가 고정으로 넣는 값: `AI_ENABLED=true`(BTS가 1분마다 AI 평가를 반영), `AI_BASE_URL=http://ai:8000`.
 
+**요청 제한:** 두 단계입니다. 넘으면 모두 429 `TOO_MANY_REQUESTS` + `Retry-After`로 응답합니다.
+- BTS: 서비스 키별 초당 `BTS_RATE_LIMIT_PER_SECOND`(기본 100), 순간 `BTS_RATE_LIMIT_BURST`(기본 200). `.env`에 넣어 바꾸고 `docker compose up -d bts`. `0`이면 끔
+- proxy: API 주소에 접속 IP별 초당 300, 순간 600(`nginx/default.conf.template`). 키 없이 몰리는 요청을 막는 용도라 서비스 한도보다 넉넉합니다
+
+고객사는 429를 받으면 `Retry-After`만큼 기다린 뒤 다시 보내야 합니다(Demo는 이벤트 전송에서 시도 횟수에 넣지 않고 재시도). 고객사 서버 여러 대가 같은 공인 IP로 나간다면 IP별 한도를 함께 확인합니다.
+
 ## 운영
 
 **인증서 갱신:** standalone 방식은 80 포트가 필요하므로 갱신하는 동안 proxy를 멈춥니다. 처음에는 `--dry-run`으로 확인합니다.
@@ -155,5 +161,5 @@ docker compose exec -T bts-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldu
 ## 알려진 한계
 
 - 한 서버 구성입니다. DB 이중화나 무중단 배포는 없습니다. BTS를 다시 띄우는 동안 API가 응답하지 않습니다.
-- 레이트 리밋이 없습니다. API는 서비스 키로 인증하지만, 고객사 서버 IP가 정해져 있다면 방화벽에서 443을 그 IP로 제한하는 것을 권장합니다.
+- 요청 제한 한도는 전 서비스 공통이고 BTS 인스턴스 메모리에서 셉니다. 고객사 서버 IP가 정해져 있다면 방화벽에서 443을 그 IP로 제한하는 것도 권장합니다.
 - CI가 없습니다. 배포 전에 각 저장소에서 테스트를 실행합니다.
