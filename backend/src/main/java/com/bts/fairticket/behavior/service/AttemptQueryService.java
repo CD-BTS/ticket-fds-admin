@@ -17,7 +17,7 @@ public class AttemptQueryService {
                     JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.stage')) AS stage,
                     CAST(JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.sequence')) AS UNSIGNED) AS seq
                 FROM behavior_event WHERE service_id=? AND event_type='BOOKING_ATTEMPT'
-                  AND (? IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.concertId'))=?)
+                  AND (? IS NULL OR (meta_concert_id=LEFT(?,128) AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.concertId'))=?))
                   AND (? IS NULL OR user_id=?)
             ), started AS (
                 SELECT user_id,attempt_id,concert_id,MIN(occurred_at) AS started_at
@@ -29,7 +29,7 @@ public class AttemptQueryService {
     public AttemptQueryService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
     public long count(String service,String concert,String user) {
         Long count=jdbc.queryForObject(ATTEMPTS + "SELECT COUNT(*) FROM started",
-                Long.class,service,concert,concert,user,user);
+                Long.class,service,concert,concert,concert,user,user);
         return count==null?0:count;
     }
     @Transactional(readOnly = true)
@@ -45,6 +45,6 @@ public class AttemptQueryService {
                 COUNT(*) OVER () AS bookingAttemptCount
             FROM started s JOIN ranked r ON r.user_id=s.user_id AND r.attempt_id=s.attempt_id AND r.concert_id=s.concert_id AND r.rn=1
             ORDER BY s.started_at DESC,s.attempt_id,s.user_id,s.concert_id LIMIT ? OFFSET ?
-            """, service,concert,concert,user,user,limit,offset);
+            """, service,concert,concert,concert,user,user,limit,offset);
     }
 }

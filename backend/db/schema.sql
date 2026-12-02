@@ -15,7 +15,10 @@ CREATE TABLE `behavior_event` (
   `booking_id` varchar(100) COMMENT '외부 예매 ID. BOOKING/CANCEL 시 필수',
   `ticket_id` varchar(100) COMMENT '외부 티켓 ID. CHECK_IN 시 필수',
   `occurred_at` datetime(3) NOT NULL COMMENT '외부 서비스에서 실제 행동이 발생한 시각 (UTC, 밀리초)',
-  `metadata` json COMMENT '추가 행동 정보. bookingDurationSeconds, deviceChanged 등 확장 가능'
+  `metadata` json COMMENT '추가 행동 정보. bookingDurationSeconds, deviceChanged 등 확장 가능',
+  `meta_payment_identifier` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin GENERATED ALWAYS AS (left(json_unquote(json_extract(`metadata`, '$.paymentIdentifier')), 128)) VIRTUAL COMMENT '조회용 metadata.paymentIdentifier 앞 128자(자동 계산, 직접 쓰지 않음). 일치 조건은 원문 비교로 다시 확인',
+  `meta_ip_address` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin GENERATED ALWAYS AS (left(json_unquote(json_extract(`metadata`, '$.ipAddress')), 128)) VIRTUAL COMMENT '조회용 metadata.ipAddress 앞 128자(자동 계산, 직접 쓰지 않음). 일치 조건은 원문 비교로 다시 확인',
+  `meta_concert_id` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin GENERATED ALWAYS AS (left(json_unquote(json_extract(`metadata`, '$.concertId')), 128)) VIRTUAL COMMENT '조회용 metadata.concertId 앞 128자(자동 계산, 직접 쓰지 않음). 일치 조건은 원문 비교로 다시 확인'
 );
 
 CREATE TABLE `user_credit` (
@@ -114,6 +117,12 @@ CREATE INDEX `behavior_event_index_5` ON `behavior_event` (`user_id`, `occurred_
 CREATE INDEX `behavior_event_index_6` ON `behavior_event` (`user_id`, `event_type`, `occurred_at`);
 
 CREATE INDEX `behavior_event_index_7` ON `behavior_event` (`service_id`, `booking_id`);
+
+CREATE INDEX `behavior_event_index_19` ON `behavior_event` (`service_id`, `event_type`, `meta_payment_identifier`, `occurred_at`);
+
+CREATE INDEX `behavior_event_index_20` ON `behavior_event` (`service_id`, `event_type`, `meta_ip_address`, `occurred_at`);
+
+CREATE INDEX `behavior_event_index_21` ON `behavior_event` (`service_id`, `event_type`, `meta_concert_id`);
 
 CREATE INDEX `user_credit_index_8` ON `user_credit` (`tier`);
 
