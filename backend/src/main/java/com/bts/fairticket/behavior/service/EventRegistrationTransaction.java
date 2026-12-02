@@ -35,13 +35,22 @@ public class EventRegistrationTransaction {
 
 	@Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
 	public RegistrationResult register(EventRequest request) {
+		return register(request, null);
+	}
+
+	/**
+	 * @param receivedMetadata 가명화 전에 받은 metadata. request에는 저장할(가명화한) metadata가 들어 있다.
+	 *                         가명화 도입 전에 원문으로 저장된 이벤트의 재전송을 같은 이벤트로 인정하는 데만 쓴다.
+	 */
+	@Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+	public RegistrationResult register(EventRequest request, Map<String, Object> receivedMetadata) {
 		// 같은 사용자의 이벤트 등록을 event_id 발급 전에 직렬화한다 (#40). 잠금은 커밋까지 유지되므로
 		// 한 사용자 안에서는 event_id 순서와 커밋 순서가 같아지고, AI 평가 커서(사용자별 last_event_id)가
 		// 늦게 커밋된 작은 event_id를 건너뛰지 않는다.
 		var user = users.findByIdForUpdate(request.userId())
 				.filter(account -> account.getServiceId().equals(request.serviceId()))
 				.orElseThrow(() -> new ApiException(ResponseCode.USER_NOT_FOUND));
-		var existing = findExisting(request);
+		var existing = findExisting(request, receivedMetadata);
 		if (existing.isPresent()) {
 			return existing.get();
 		}
@@ -56,6 +65,11 @@ public class EventRegistrationTransaction {
 	// UNIQUE 충돌이 롤백된 후 새로운 트랜잭션에서 커밋된 이벤트를 비교한다.
 	@Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED, readOnly = true)
 	public Optional<RegistrationResult> findExisting(EventRequest request) {
+		return findExisting(request, null);
+	}
+
+	@Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED, readOnly = true)
+	public Optional<RegistrationResult> findExisting(EventRequest request, Map<String, Object> receivedMetadata) {
 		return events.findByServiceIdAndExternalEventId(request.serviceId(), request.externalEventId())
 				.map(event -> {
 					if (!event.getServiceId().equals(request.serviceId())
@@ -64,7 +78,8 @@ public class EventRegistrationTransaction {
 							|| !Objects.equals(event.getBookingId(), request.bookingId())
 							|| !Objects.equals(event.getTicketId(), request.ticketId())
 							|| !event.getOccurredAt().equals(request.occurrenceTime())
-							|| !sameJson(event.getMetadata(), request.metadata())) {
+							|| !(sameJson(event.getMetadata(), request.metadata())
+									|| receivedMetadata != null && sameJson(event.getMetadata(), receivedMetadata))) {
 						throw new ApiException(ResponseCode.DATA_CONFLICT);
 					}
 					return new RegistrationResult(EventResponse.from(event), false);

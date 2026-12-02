@@ -42,7 +42,8 @@ Demo·AI와 함께 띄우는 통합 구성(Docker Compose, 리버스 프록시, 
 | 환경변수 | 내용 |
 |---|---|
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | BTS MySQL. MySQL은 UTC(`--default-time-zone=+00:00`)로 띄웁니다 |
-| `BTS_API_KEY_HASHES` | 서비스 키 SHA-256 (`{"demo-ticketing":"<hex>"}`) |
+| `BTS_API_KEY_HASHES` | 서비스 키 SHA-256 (`{"demo-ticketing":"<hex>"}`, 교체 중에는 `["<새 hex>","<이전 hex>"]`) |
+| `BTS_PSEUDONYM_KEY` | 결제 식별자·IP 가명화 키(Base64 32바이트). 운영 필수. 기존 데이터는 `BTS_PSEUDONYM_BACKFILL=true`로 한 번 변환 |
 | `BTS_ADMIN_API_KEYS` | 관리자 키 SHA-256 (`[{"hash":"<hex>","allServices":true,"services":[]}]`) |
 | `AI_ENABLED`, `AI_BASE_URL` | AI 평가 연동. AI 서버는 내부망에만 둡니다 |
 

@@ -364,7 +364,7 @@ def main():
         "B reads A's events": (call("GET", "/users/%s/events" % a_id, KEY_B)[0], 404),
         "B reads A's bookings": (call("GET", "/users/%s/bookings" % a_id, KEY_B)[0], 404),
         "B re-evaluates A's credit": (call("POST", "/users/%s/credit/evaluate" % a_id, KEY_B, {})[0], 404),
-        "B requests a policy decision for A's user": (call("POST", "/users/%s/policy-decisions" % a_id, KEY_B, {"context": "QUEUE_JOIN"})[0], 403),
+        "B requests a policy decision for A's user": (call("POST", "/users/%s/policy-decisions" % a_id, KEY_B, {"context": "QUEUE_JOIN"})[0], 404),
         "B sends an event for A's user": (send_event(SVC_B, KEY_B, a_id, "BOOKING_ATTEMPT", NOW, attempt_metadata(CONCERT_ID, NOW, "x"))[0], 404),
         "B sends an event claiming serviceId A": (send_event(SVC_A, KEY_B, a_id, "BOOKING_ATTEMPT", NOW, attempt_metadata(CONCERT_ID, NOW, "x"))[0], 403),
         "B registers a user claiming serviceId A": (call("POST", "/users", KEY_B, {"serviceId": SVC_A, "externalUserId": "it-x-" + RUN})[0], 403),

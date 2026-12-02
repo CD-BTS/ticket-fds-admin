@@ -185,7 +185,7 @@ DB 없는 빌드에는 SQL과 Hibernate 매핑 비교가 포함됩니다. `mysql
 
 ## 사용자 API 인증 설정
 
-사용자 API에는 서비스별 `X-API-Key` 인증이 필요합니다. `BTS_API_KEY_HASHES` 환경변수에 서비스 ID와 발급 키의 SHA-256 해시를 매핑한 JSON 객체를 지정합니다. 기본값 `{}`에서는 모든 사용자 API 요청이 거부됩니다. 운영용 키 원문은 코드·Git·로그에 기록하지 않습니다.
+사용자 API에는 서비스별 `X-API-Key` 인증이 필요합니다. `BTS_API_KEY_HASHES` 환경변수에 서비스 ID와 발급 키의 SHA-256 해시를 매핑한 JSON 객체를 지정합니다. 키 교체 중에는 `{"svc":["<새 해시>","<이전 해시>"]}`처럼 서비스마다 2개까지 둘 수 있습니다. 기본값 `{}`에서는 모든 사용자 API 요청이 거부됩니다. 운영용 키 원문은 코드·Git·로그에 기록하지 않습니다.
 
 기존 `.env`를 덮어쓰지 않습니다. Spring Boot는 `.env`를 자동으로 읽지 않으므로 환경변수를 실행 터미널이나 IDE에 별도로 설정합니다. 키 해시를 생성하는 PowerShell 예시:
 
@@ -200,6 +200,13 @@ try {
 $env:BTS_API_KEY_HASHES = @{ 'ticket-service-a' = $keyHash } | ConvertTo-Json -Compress
 .\gradlew.bat bootRun
 ```
+
+## 결제 식별자·IP 가명화
+
+| 환경변수 | 기본값 | 설명 |
+|---|---|---|
+| `BTS_PSEUDONYM_KEY` | 비어 있음 | Base64 32바이트 이상(`openssl rand -base64 32`). 설정하면 이벤트 metadata의 `paymentIdentifier`, `ipAddress`를 저장 전에 `ps1:` HMAC 토큰으로 바꿉니다. 비우면 받은 그대로 저장하고 기동 시 경고합니다. 운영 중에는 바꾸지 않습니다(바꾸면 이전 토큰과 일치하지 않음) |
+| `BTS_PSEUDONYM_BACKFILL` | `false` | `true`로 한 번 기동하면 기존 이벤트의 원문 값을 토큰으로 바꾸고 `user_card` 해시를 옮깁니다. 다시 실행해도 결과가 같습니다. 실행 전에 백업하고, 로그에 `Pseudonym backfill finished`가 나오면 `false`로 되돌립니다 |
 
 서비스 ID는 요청 본문의 `serviceId`와 일치해야 합니다. 다른 서비스의 사용자는 조회할 수 없습니다. 운영 요청에는 HTTPS를 사용하고 프록시에서도 인증 헤더 로깅을 비활성화합니다. 요청·응답·상태 코드는 [API 명세](../docs/api-spec.md)에 정리되어 있습니다.
 
