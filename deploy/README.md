@@ -145,7 +145,7 @@ docker compose exec -T bts-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldu
 
 새 볼륨은 compose가 `backend/db/schema.sql`을 자동으로 적용합니다. **이미 데이터가 있는 DB**를 옮겨 올 때만 아래를 적용합니다. 적용 전에 백업합니다.
 
-1. `backend/db/manual/`을 번호 순서대로(`038` → `040` → `056` → `062` → `063` → `067`) 한 번씩 적용합니다. 각 파일 머리말의 적용 조건을 확인합니다.
+1. `backend/db/manual/`을 번호 순서대로(`038` → `040` → `056` → `062` → `063` → `067` → `081` → `083`) 한 번씩 적용합니다. 각 파일 머리말의 적용 조건을 확인합니다.
    ```sh
    docker compose exec -T bts-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot fairticket_db' < ../backend/db/manual/067-admin-query-storage.sql
    ```
