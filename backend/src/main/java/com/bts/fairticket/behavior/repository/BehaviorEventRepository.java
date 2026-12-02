@@ -24,6 +24,7 @@ public interface BehaviorEventRepository extends JpaRepository<BehaviorEvent, Lo
 			where e.service_id = :serviceId
 			  and e.event_type = 'BOOKING'
 			  and e.occurred_at between cast(:start as datetime(3)) and cast(:end as datetime(3))
+			  and e.meta_payment_identifier = left(:paymentIdentifier, 128)
 			  and json_unquote(json_extract(e.metadata, '$.paymentIdentifier')) = :paymentIdentifier
 			""", nativeQuery = true)
 	long countDistinctUsersByPaymentIdentifierText(@Param("serviceId") String serviceId,
@@ -42,6 +43,7 @@ public interface BehaviorEventRepository extends JpaRepository<BehaviorEvent, Lo
 			where e.service_id = :serviceId
 			  and e.event_type = 'BOOKING'
 			  and e.occurred_at between cast(:start as datetime(3)) and cast(:end as datetime(3))
+			  and e.meta_ip_address = left(:ipAddress, 128)
 			  and json_unquote(json_extract(e.metadata, '$.ipAddress')) = :ipAddress
 			""", nativeQuery = true)
 	long countDistinctUsersByIpAddressText(@Param("serviceId") String serviceId,
@@ -73,6 +75,7 @@ public interface BehaviorEventRepository extends JpaRepository<BehaviorEvent, Lo
 					  and json_type(json_extract(u.metadata, '$.ipAddress')) = 'STRING'
 					  and trim(json_unquote(json_extract(u.metadata, '$.ipAddress'))) <> ''
 				) mine on e.service_id = mine.service_id
+					and e.meta_ip_address = left(mine.ip, 128)
 					and json_unquote(json_extract(e.metadata, '$.ipAddress')) = mine.ip
 				where e.event_type = 'BOOKING_ATTEMPT'
 				  and e.occurred_at > cast(:start as datetime(3)) and e.occurred_at <= cast(:end as datetime(3))
@@ -86,6 +89,9 @@ public interface BehaviorEventRepository extends JpaRepository<BehaviorEvent, Lo
 		Long attempts = maxRecentAttemptsFromUserIpsText(userId, UTC_TEXT.format(startUtc), UTC_TEXT.format(endUtc));
 		return attempts == null ? null : Math.toIntExact(attempts);
 	}
+
+	// metadata 값 비교는 생성 칼럼 meta_*(앞 128자, 인덱스 behavior_event_index_19~21)로 후보를 좁히고 원문 비교로 확정한다.
+	// 원문 비교만 남기면 인덱스를 못 써 서비스의 이벤트를 전부 읽는다(#81).
 
 	// 네이티브 쿼리에 LocalDateTime을 그대로 바인딩하면 JVM 시간대 기준으로 변환되어 UTC 집계 구간이 어긋난다(#63).
 	// occurred_at(UTC, datetime(3))과 같은 형식의 문자열로 넘겨 DB에서 그대로 비교한다.

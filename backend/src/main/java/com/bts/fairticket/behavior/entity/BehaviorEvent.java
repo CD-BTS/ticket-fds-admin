@@ -28,7 +28,10 @@ import com.bts.fairticket.user.entity.UserAccount;
 				@Index(name = "behavior_event_index_4", columnList = "user_id"),
 				@Index(name = "behavior_event_index_5", columnList = "user_id,occurred_at"),
 				@Index(name = "behavior_event_index_6", columnList = "user_id,event_type,occurred_at"),
-				@Index(name = "behavior_event_index_7", columnList = "service_id,booking_id")
+				@Index(name = "behavior_event_index_7", columnList = "service_id,booking_id"),
+				@Index(name = "behavior_event_index_19", columnList = "service_id,event_type,meta_payment_identifier,occurred_at"),
+				@Index(name = "behavior_event_index_20", columnList = "service_id,event_type,meta_ip_address,occurred_at"),
+				@Index(name = "behavior_event_index_21", columnList = "service_id,event_type,meta_concert_id")
 		})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -65,6 +68,16 @@ public class BehaviorEvent {
 	@JdbcTypeCode(SqlTypes.JSON)
 	@Column(name = "metadata", nullable = true, columnDefinition = "json")
 	private Map<String, Object> metadata;
+
+	// 조회용 생성 칼럼(DB가 metadata에서 계산). 앞 128자만 담으므로 일치 여부는 metadata 원문으로 다시 확인한다.
+	@Column(name = "meta_payment_identifier", length = 128, insertable = false, updatable = false)
+	private String metaPaymentIdentifier;
+
+	@Column(name = "meta_ip_address", length = 128, insertable = false, updatable = false)
+	private String metaIpAddress;
+
+	@Column(name = "meta_concert_id", length = 128, insertable = false, updatable = false)
+	private String metaConcertId;
 
 	public BehaviorEvent(UserAccount user, String serviceId, String externalEventId, String eventType,
 			String bookingId, String ticketId, LocalDateTime occurredAt, Map<String, Object> metadata) {

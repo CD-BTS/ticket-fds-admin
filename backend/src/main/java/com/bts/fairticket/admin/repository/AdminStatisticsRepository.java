@@ -39,6 +39,7 @@ public class AdminStatisticsRepository {
 			from behavior_event e join user_account u on u.user_id = e.user_id
 			where e.service_id = :serviceId and hex(e.service_id) = hex(:serviceId)
 			  and hex(u.service_id) = hex(:serviceId) and e.event_type = 'BOOKING_ATTEMPT'
+			  and e.meta_concert_id = left(:concertId, 128)
 			  and hex(JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId'))) = hex(:concertId)
 			""";
 	private static final String STARTED = """
@@ -51,6 +52,12 @@ public class AdminStatisticsRepository {
 	private final NamedParameterJdbcTemplate jdbc;
 
 	public AdminStatisticsRepository(NamedParameterJdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+	/** behavior_event.meta_concert_id와 같은 값: 앞 128자(MySQL LEFT와 같이 문자 단위). */
+	static String metadataKey(String value) {
+		return value.codePointCount(0, value.length()) <= 128 ? value
+				: value.substring(0, value.offsetByCodePoints(0, 128));
+	}
 
 	// ------------------------------------------------------------------ 사용자 집합 통계
 
@@ -177,6 +184,7 @@ public class AdminStatisticsRepository {
 				select count(distinct e.booking_id) from behavior_event e join user_account u on u.user_id = e.user_id
 				where e.service_id = :serviceId and hex(e.service_id) = hex(:serviceId)
 				  and hex(u.service_id) = hex(:serviceId) and e.event_type = :eventType
+				  and e.meta_concert_id = left(:concertId, 128)
 				  and hex(JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId'))) = hex(:concertId)
 				""", params, Long.class);
 		return count == null ? 0 : count;
@@ -197,6 +205,7 @@ public class AdminStatisticsRepository {
 		Map<String, Long> result = new HashMap<>();
 		if (concertIds.isEmpty()) return result;
 		var params = new HashMap<String, Object>(Map.of("serviceId", serviceId, "concertIds", concertIds,
+				"concertKeys", concertIds.stream().map(AdminStatisticsRepository::metadataKey).distinct().toList(),
 				"threshold", RiskStatistics.ANOMALY_THRESHOLD));
 		jdbc.query("""
 				select p.concert_id, count(*) as users
@@ -204,6 +213,7 @@ public class AdminStatisticsRepository {
 					from behavior_event e join user_account u on u.user_id = e.user_id
 					where e.service_id = :serviceId and hex(e.service_id) = hex(:serviceId)
 					  and hex(u.service_id) = hex(:serviceId) and e.event_type = 'BOOKING_ATTEMPT'
+					  and e.meta_concert_id in (:concertKeys)
 					  and JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId')) in (:concertIds)
 				""" + STARTED + """
 				) p join user_account u on u.user_id = p.user_id
