@@ -205,6 +205,8 @@ $env:BTS_API_KEY_HASHES = @{ 'ticket-service-a' = $keyHash } | ConvertTo-Json -C
 
 | 환경변수 | 기본값 | 설명 |
 |---|---|---|
+| `BTS_RATE_LIMIT_PER_SECOND` | `100` | 서비스 키별 초당 요청 수(토큰 버킷 충전 속도). 넘으면 429 `TOO_MANY_REQUESTS` + `Retry-After`. `0`이면 제한하지 않음 |
+| `BTS_RATE_LIMIT_BURST` | `200` | 순간적으로 허용하는 요청 수(버킷 크기) |
 | `BTS_PSEUDONYM_KEY` | 비어 있음 | Base64 32바이트 이상(`openssl rand -base64 32`). 설정하면 이벤트 metadata의 `paymentIdentifier`, `ipAddress`를 저장 전에 `ps1:` HMAC 토큰으로 바꿉니다. 비우면 받은 그대로 저장하고 기동 시 경고합니다. 운영 중에는 바꾸지 않습니다(바꾸면 이전 토큰과 일치하지 않음) |
 | `BTS_PSEUDONYM_BACKFILL` | `false` | `true`로 한 번 기동하면 기존 이벤트의 원문 값을 토큰으로 바꾸고 `user_card` 해시를 옮깁니다. 다시 실행해도 결과가 같습니다. 실행 전에 백업하고, 로그에 `Pseudonym backfill finished`가 나오면 `false`로 되돌립니다 |
 

@@ -14,9 +14,15 @@ public class ApiKeyConfiguration {
 	}
 
 	@Bean
-	ApiKeyFilter apiKeyFilter(ApiKeyAuthenticator authenticator, JsonMapper jsonMapper,
+	ServiceRateLimiter serviceRateLimiter(@Value("${bts.rate-limit.per-second:100}") double perSecond,
+			@Value("${bts.rate-limit.burst:200}") int burst) {
+		return new ServiceRateLimiter(perSecond, burst);
+	}
+
+	@Bean
+	ApiKeyFilter apiKeyFilter(ApiKeyAuthenticator authenticator, JsonMapper jsonMapper, ServiceRateLimiter rateLimiter,
 			@Value("${BTS_ADMIN_API_KEYS:[]}") String adminKeys,
 			@Value("${BTS_API_KEY_HASHES:{}}") String serviceKeys) {
-		return new ApiKeyFilter(authenticator, new AdminApiKeyAuthenticator(adminKeys, serviceKeys), jsonMapper);
+		return new ApiKeyFilter(authenticator, new AdminApiKeyAuthenticator(adminKeys, serviceKeys), jsonMapper, rateLimiter);
 	}
 }
