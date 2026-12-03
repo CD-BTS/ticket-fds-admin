@@ -5,7 +5,7 @@ import { Donut, HBars, Histogram, StackBar } from '../charts'
 import type { ApiState } from '../hooks'
 import { useApi } from '../hooks'
 import {
-  COLOR, Empty, ErrorState, Kpis, PageHead, Panel, POLICY_ORDER, RefreshButton, SkeletonBlock, SkeletonRows, TIER_BOUNDS, TIER_ORDER, Tabs,
+  COLOR, Empty, ErrorState, Kpis, PageHead, Panel, POLICY_ORDER, RefreshButton, Skeleton, SkeletonBlock, SkeletonRows, TIER_BOUNDS, TIER_ORDER, Tabs,
   policyInfo, tierInfo,
 } from '../ui'
 import { dateTime, decimal, number, percent } from '../utils'
@@ -15,7 +15,10 @@ import { CaptchaResult, SanctionTable } from './ConcertDetail'
 interface Props {
   session: Session
   summary: ApiState<DashboardSummary>
+  /** 공연 기본 정보(집계 없음). 바로 표시합니다. */
   concerts: ApiState<PageResponse<Concert>>
+  /** 최근 공연 RECENT_CONCERTS개의 이상 탐지 사용자 수. 늦게 도착합니다. */
+  concertStats: ApiState<PageResponse<Concert>>
   onOpenConcert: (concertId: string, name?: string) => void
   onAllConcerts: () => void
 }
@@ -28,7 +31,10 @@ const SCORE_BINS = Array.from({ length: 10 }, (_, i) => ({ min: i / 10, max: i =
 const EVENT_TEXT: Record<string, string> = { BOOKING: '예매 완료', CANCEL: '예매 취소', CHECK_IN: '입장', BOOKING_ATTEMPT: '예매 진행 단계' }
 const EXPECTED_HINT = '현재 Credit과 AI 이상 점수 기준으로, 지금 예매를 요청하면 받게 될 조치입니다. 실제로 적용된 정책과는 다릅니다.'
 
-export default function Dashboard({ session, summary, concerts, onOpenConcert, onAllConcerts }: Props) {
+/** 대시보드 "최근 공연"에 보여 주는 공연 수 */
+export const RECENT_CONCERTS = 6
+
+export default function Dashboard({ session, summary, concerts, concertStats, onOpenConcert, onAllConcerts }: Props) {
   const [tab, setTab] = useState<Tab>('overview')
   const [statsOpened, setStatsOpened] = useState(false)
   const open = (next: Tab) => { setTab(next); if (next === 'stats') setStatsOpened(true) }
@@ -42,7 +48,9 @@ export default function Dashboard({ session, summary, concerts, onOpenConcert, o
   const anomaly = useApi<number[]>(() => Promise.all(SCORE_BINS.map(b => count({ minAnomalyScore: b.min, maxAnomalyScore: b.max }))),
     [session.adminKey, session.serviceId, summary.loadedAt], { skip: !statsOpened })
 
-  const reload = () => { summary.reload(); concerts.reload() }
+  const reload = () => { summary.reload(); concerts.reload(); concertStats.reload() }
+  // 다시 불러오는 동안에는 이전 집계를 유지합니다.
+  const anomalies = new Map((concertStats.data?.content ?? []).map(c => [c.concertId, c.anomalyUserCount]))
   const tierKeys = s ? [...TIER_ORDER.filter(t => t in s.usersByTier), ...Object.keys(s.usersByTier).filter(t => !TIER_ORDER.includes(t))] : []
   const creditTotal = credit.data?.reduce((a, b) => a + b, 0) ?? 0
   const anomalyTotal = anomaly.data?.reduce((a, b) => a + b, 0) ?? 0
@@ -95,20 +103,27 @@ export default function Dashboard({ session, summary, concerts, onOpenConcert, o
                 : !concerts.data ? <SkeletonRows rows={4} cols={5} />
                 : !concerts.data.content.length ? <Empty title="연동된 공연이 없습니다">티켓팅 서비스가 공연을 등록하면 여기에 표시됩니다.</Empty>
                 : (
+                  <>
+                  {concertStats.error && <ErrorState inline message={`이상 탐지 사용자 수를 불러오지 못했습니다. ${concertStats.error}`} onRetry={concertStats.reload} />}
                   <div className="tbl-wrap"><table className="tbl">
                     <thead><tr><th>공연명</th><th>공연 일시</th><th>장소</th>
                       <th className="num" title="이 공연에 예매를 시도한 사용자 중 이상 행동으로 판정된 사용자 수">이상 탐지 사용자</th><th className="act" /></tr></thead>
-                    <tbody>{concerts.data.content.slice(0, 6).map(c => (
+                    <tbody>{concerts.data.content.slice(0, RECENT_CONCERTS).map(c => {
+                      const anomaly = anomalies.get(c.concertId)
+                      return (
                       <tr key={c.concertId}>
                         <td><b>{c.name}</b></td>
                         <td className="tnum muted">{dateTime(c.startsAt)}</td>
                         <td className="muted">{c.venue || '—'}</td>
-                        <td className="num">{c.anomalyUserCount == null ? <span className="na">—</span>
-                          : c.anomalyUserCount > 0 ? <b style={{ color: COLOR.dangerText }}>{number(c.anomalyUserCount)}명</b> : <span className="muted">0명</span>}</td>
+                        <td className="num" style={{ opacity: anomaly != null && concertStats.loading ? 0.6 : 1 }}>
+                          {anomaly == null ? (concertStats.loading ? <Skeleton w={48} style={{ marginLeft: 'auto' }} /> : <span className="na">—</span>)
+                            : anomaly > 0 ? <b style={{ color: COLOR.dangerText }}>{number(anomaly)}명</b> : <span className="muted">0명</span>}</td>
                         <td className="act"><button className="btn sm" onClick={() => onOpenConcert(c.concertId, c.name)}>상세</button></td>
                       </tr>
-                    ))}</tbody>
+                      )
+                    })}</tbody>
                   </table></div>
+                  </>
                 )}
             </Panel>
           </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { api } from '../api/client'
-import type { ConcertDetail as Detail, SanctionStatistics } from '../api/types'
+import type { Concert, ConcertDetail as Detail, SanctionStatistics } from '../api/types'
 import { Donut, HBars, StackBar } from '../charts'
 import { useApi } from '../hooks'
 import {
@@ -16,6 +16,8 @@ import ConcertUsers from './ConcertUsers'
 interface Props {
   session: Session
   concertId: string
+  /** 목록에서 이미 받은 공연 기본 정보. 통계를 기다리지 않고 제목 · 일시 · 장소를 먼저 그리는 데 씁니다. */
+  known?: Concert
   onLoaded: (name: string) => void
   onBack: () => void
   onBuyers: () => void
@@ -30,7 +32,7 @@ const failureLabel = (key: string) => {
   return `${STAGE_LABEL[stage] ?? stage} 단계에서 ${STATUS_LABEL[status] ?? status ?? ''}`.trim()
 }
 
-export default function ConcertDetail({ session, concertId, onLoaded, onBack, onBuyers, onOpenUser }: Props) {
+export default function ConcertDetail({ session, concertId, known, onLoaded, onBack, onBuyers, onOpenUser }: Props) {
   const [tab, setTab] = useState<Tab>('overview')
   const [riskOpened, setRiskOpened] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -44,6 +46,8 @@ export default function ConcertDetail({ session, concertId, onLoaded, onBack, on
   [session.adminKey, session.serviceId, concertId, refreshKey], { skip: !riskOpened })
 
   const d = detail.data
+  // 제목 영역은 상세 응답이 오면 그 값을, 그 전에는 목록에서 받은 값을 씁니다.
+  const head = d?.concert ?? known
   useEffect(() => { if (d) onLoaded(d.concert.name) }, [d, onLoaded])
 
   if (detail.error) {
@@ -68,8 +72,8 @@ export default function ConcertDetail({ session, concertId, onLoaded, onBack, on
 
   return (
     <div>
-      <PageHead title={d ? d.concert.name : <Skeleton w={320} h={28} />}
-        sub={d ? `${dateTime(d.concert.startsAt)} ~ ${dateTime(d.concert.endsAt).slice(11)}${d.concert.venue ? ` · ${d.concert.venue}` : ''}` : undefined}>
+      <PageHead title={head ? head.name : <Skeleton w={320} h={28} />}
+        sub={head ? `${dateTime(head.startsAt)} ~ ${dateTime(head.endsAt).slice(11)}${head.venue ? ` · ${head.venue}` : ''}` : undefined}>
         <RefreshButton onClick={() => setRefreshKey(k => k + 1)} loading={detail.loading} loadedAt={detail.loadedAt} />
         <button className="btn" onClick={onBack}><ArrowLeft size={14} />공연 목록</button>
       </PageHead>

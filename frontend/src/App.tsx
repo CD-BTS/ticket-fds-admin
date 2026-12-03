@@ -6,7 +6,7 @@ import { useApi } from './hooks'
 import type { Session } from './utils'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
-import Dashboard from './pages/Dashboard'
+import Dashboard, { RECENT_CONCERTS } from './pages/Dashboard'
 import ConcertList from './pages/ConcertList'
 import ConcertDetail from './pages/ConcertDetail'
 import ConcertBuyers from './pages/ConcertBuyers'
@@ -121,8 +121,13 @@ function Console(p: ConsoleProps) {
   // 서비스 요약과 공연 목록은 여러 화면이 함께 쓰므로 여기서 한 번만 불러옵니다.
   const summary = useApi<DashboardSummary>(() => api.summary(session.adminKey, session.serviceId),
     [session.adminKey, session.serviceId], { initial })
+  // 공연 기본 정보(이름 · 일시 · 장소)는 집계 없이 바로 받습니다. 공연명 표시에 여러 화면이 씁니다.
   const concerts = useApi<PageResponse<Concert>>(
-    () => api.concerts(session.adminKey, session.serviceId, { page: 0, size: 100, sort: 'startsAt,desc' }),
+    () => api.concerts(session.adminKey, session.serviceId, { page: 0, size: 100, sort: 'startsAt,desc', includeStatistics: 'false' }),
+    [session.adminKey, session.serviceId])
+  // 대시보드 "최근 공연"의 이상 탐지 사용자 수는 이벤트 집계가 필요해 따로 받아 그 칸만 나중에 채웁니다.
+  const concertStats = useApi<PageResponse<Concert>>(
+    () => api.concerts(session.adminKey, session.serviceId, { page: 0, size: RECENT_CONCERTS, sort: 'startsAt,desc' }),
     [session.adminKey, session.serviceId])
 
   const concertName = p.concertName || concerts.data?.content.find(c => c.concertId === p.concertId)?.name || p.concertId
@@ -177,10 +182,11 @@ function Console(p: ConsoleProps) {
         </header>
 
         <main className="content">
-          {page === 'dashboard' && <Dashboard session={session} summary={summary} concerts={concerts}
+          {page === 'dashboard' && <Dashboard session={session} summary={summary} concerts={concerts} concertStats={concertStats}
             onOpenConcert={p.openConcert} onAllConcerts={() => go('concerts')} />}
           {page === 'concerts' && <ConcertList session={session} onOpen={p.openConcert} />}
           {page === 'concert' && <ConcertDetail key={p.concertId} session={session} concertId={p.concertId}
+            known={concerts.data?.content.find(c => c.concertId === p.concertId)}
             onLoaded={p.setConcertName} onBack={() => go('concerts')} onBuyers={() => go('buyers')} onOpenUser={p.openUser} />}
           {page === 'buyers' && <ConcertBuyers key={p.concertId} session={session} concertId={p.concertId} concertName={concertName}
             onBack={() => go('concert')} onOpenUser={p.openUser} />}
