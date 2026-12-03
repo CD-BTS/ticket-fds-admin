@@ -8,6 +8,7 @@ import java.time.ZoneOffset;
 import java.util.*;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
+import com.bts.fairticket.admin.repository.AdminStatisticsRepository;
 import com.bts.fairticket.common.query.QueryPage;
 import com.bts.fairticket.common.response.PageResponse;
 import com.bts.fairticket.concert.dto.*;
@@ -56,15 +57,9 @@ public class ConcertRepository {
     public long[] statistics(String serviceId, String concertId) {
         return jdbc.queryForObject("""
                 with started as (
-                    select e.user_id, JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.attemptId')) as attempt_id,
-                        JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId')) as concert_id
-                    from behavior_event e join user_account u on u.user_id=e.user_id
-                    where e.service_id=:serviceId and hex(e.service_id)=hex(:serviceId)
-                    and hex(u.service_id)=hex(:serviceId) and e.event_type='BOOKING_ATTEMPT'
-                    and hex(JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId')))=hex(:concertId)
-                    and JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.stage'))='STARTED'
-                    and JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.status'))='ENTERED'
-                    group by e.user_id, attempt_id, concert_id
+                    select e.user_id, e.meta_attempt_id as attempt_id
+                """ + AdminStatisticsRepository.concertAttemptEvents(concertId) + AdminStatisticsRepository.STARTED + """
+                    group by e.user_id, attempt_id
                 ) select count(*) as attempts, count(distinct user_id) as users from started
                 """, Map.of("serviceId", serviceId, "concertId", concertId),
                 (rs, row) -> new long[]{rs.getLong("attempts"), rs.getLong("users")});
@@ -74,11 +69,10 @@ public class ConcertRepository {
         if (users.isEmpty()) return Map.of();
         var result = new HashMap<String, OffsetDateTime>();
         jdbc.query("""
-                select user_id, max(occurred_at) as last_at from behavior_event
-                where service_id=:serviceId and hex(service_id)=hex(:serviceId)
-                and event_type='BOOKING_ATTEMPT' and user_id in (:users)
-                and hex(JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.concertId')))=hex(:concertId)
-                group by user_id
+                select e.user_id, max(e.occurred_at) as last_at
+                """ + AdminStatisticsRepository.concertAttemptEvents(concertId) + """
+                and e.user_id in (:users)
+                group by e.user_id
                 """, Map.of("serviceId", serviceId, "concertId", concertId, "users", users),
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> result.put(rs.getString("user_id"), utc(rs, "last_at")));
         return result;

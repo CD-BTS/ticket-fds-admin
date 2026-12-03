@@ -35,17 +35,19 @@ public class AdminStatisticsRepository {
 			""";
 
 	/** 공연 참여자: 그 공연의 예매 시도를 시작(STARTED/ENTERED)한 사용자. 기존 공연 통계 · 예매자 목록과 같은 기준이다. */
+	// USE INDEX: 한 공연이 서비스 이벤트의 큰 비중을 차지하면 MySQL이 service_id만 쓰는 인덱스를 골라
+	// 서비스의 모든 이벤트를 읽는다(실측: 39만 건 중 19만 건인 공연에서 3.4초 → 1.0초).
 	private static final String CONCERT_ATTEMPT_EVENTS = """
-			from behavior_event e join user_account u on u.user_id = e.user_id
+			from behavior_event e use index (behavior_event_index_22) join user_account u on u.user_id = e.user_id
 			where e.service_id = :serviceId and hex(e.service_id) = hex(:serviceId)
 			  and hex(u.service_id) = hex(:serviceId) and e.event_type = 'BOOKING_ATTEMPT'
 			  and e.meta_concert_id = left(:concertId, 128)
-			  and hex(JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId'))) = hex(:concertId)
 			""";
-	private static final String STARTED = """
-			  and JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.stage')) = 'STARTED'
-			  and JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.status')) = 'ENTERED'
+	/** 시도 ID · 단계 · 상태 · 순번은 생성 칼럼(behavior_event_index_22)에서 읽어 metadata JSON을 열지 않는다. */
+	public static final String STARTED = """
+			  and e.meta_stage = 'STARTED' and e.meta_status = 'ENTERED'
 			""";
+	private static final String SEQUENCE = "CAST(e.meta_sequence AS UNSIGNED)";
 	private static final String CONCERT_SCOPE = "service_id = :serviceId and hex(service_id) = hex(:serviceId)"
 			+ " and concert_id = :concertId and hex(concert_id) = hex(:concertId)";
 
@@ -57,6 +59,22 @@ public class AdminStatisticsRepository {
 	static String metadataKey(String value) {
 		return value.codePointCount(0, value.length()) <= 128 ? value
 				: value.substring(0, value.offsetByCodePoints(0, 128));
+	}
+
+	/** 생성 칼럼만으로 공연 ID 일치를 확정할 수 있는가: 128자 미만이면 잘린 값이 원문과 같다. */
+	static boolean keyIsExact(String concertId) {
+		return concertId.codePointCount(0, concertId.length()) < 128;
+	}
+
+	/**
+	 * 한 공연의 예매 시도 이벤트(e)와 그 사용자(u). 이벤트 별칭은 e다.
+	 * 공연 ID가 128자 미만이면 생성 칼럼의 바이트 비교로 일치를 확정해 인덱스만 읽고,
+	 * 128자 이상이면 앞 128자가 같은 다른 공연이 섞이지 않게 metadata 원문으로 다시 확인한다.
+	 */
+	public static String concertAttemptEvents(String concertId) {
+		return CONCERT_ATTEMPT_EVENTS + (keyIsExact(concertId)
+				? "  and hex(e.meta_concert_id) = hex(:concertId)\n"
+				: "  and hex(JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId'))) = hex(:concertId)\n");
 	}
 
 	// ------------------------------------------------------------------ 사용자 집합 통계
@@ -78,7 +96,7 @@ public class AdminStatisticsRepository {
 				select c.credit_score, case when a.assessment_id is null then null else floor(a.anomaly_score * 100) end as score_bucket,
 					count(*) as users
 				from (select distinct e.user_id
-				""" + CONCERT_ATTEMPT_EVENTS + STARTED + """
+				""" + concertAttemptEvents(concertId) + STARTED + """
 				) p join user_account u on u.user_id = p.user_id join user_credit c on c.user_id = u.user_id
 				""" + LATEST_ASSESSMENT + " group by c.credit_score, score_bucket", concert(serviceId, concertId)));
 	}
@@ -152,24 +170,22 @@ public class AdminStatisticsRepository {
 	 */
 	public Map<String, Long> attemptOutcomes(String serviceId, String concertId) {
 		Map<String, Long> result = new LinkedHashMap<>();
+		// 시도(user_id, attempt_id)별로 묶어 마지막 이벤트를 한 번에 고른다. 순위를 매기는 창 함수는 공연의 모든
+		// 시도 이벤트를 정렬해 임시 테이블에 담아야 해서 큰 공연에서 느렸다. 묶음 순서가 인덱스 순서와 같아 정렬이 없다.
+		// k = 순번 유무(1자) + 순번(20자리) + event_id(20자리) + "단계/상태". 문자열 최댓값이 곧
+		// "sequence가 가장 크고, 같으면 event_id가 가장 큰" 이벤트다(순번이 없는 이벤트는 맨 뒤 순위).
 		jdbc.query("""
-				with events as (
-					select e.event_id, e.user_id,
-						JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.attemptId')) as attempt_id,
-						JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.stage')) as stage,
-						JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.status')) as status,
-						CAST(JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.sequence')) AS UNSIGNED) as seq
-				""" + CONCERT_ATTEMPT_EVENTS + """
-				), started as (
-					select user_id, attempt_id from events where stage = 'STARTED' and status = 'ENTERED'
-					group by user_id, attempt_id
-				), ranked as (
-					select e.*, row_number() over (partition by user_id, attempt_id order by seq desc, event_id desc) as rn
-					from events e
-				)
-				select r.stage, r.status, count(*) as attempts
-				from started s join ranked r on r.user_id = s.user_id and r.attempt_id = s.attempt_id and r.rn = 1
-				group by r.stage, r.status order by r.stage, r.status
+				select substring_index(substring(x.k, 42), '/', 1) as stage,
+					substring_index(substring(x.k, 42), '/', -1) as status, count(*) as attempts
+				from (
+					select max(concat(if(e.meta_sequence is null, '0', '1'),
+							lpad(coalesce(""" + " " + SEQUENCE + """
+							, 0), 20, '0'), lpad(e.event_id, 20, '0'), e.meta_stage, '/', e.meta_status)) as k
+				""" + concertAttemptEvents(concertId) + """
+					  and e.meta_attempt_id is not null
+					group by e.user_id, e.meta_attempt_id
+					having max(e.meta_stage = 'STARTED' and e.meta_status = 'ENTERED') = 1
+				) x group by stage, status order by stage, status
 				""", concert(serviceId, concertId),
 				(org.springframework.jdbc.core.RowCallbackHandler) rs ->
 						result.put(rs.getString("stage") + "/" + rs.getString("status"), rs.getLong("attempts")));
@@ -207,15 +223,16 @@ public class AdminStatisticsRepository {
 		var params = new HashMap<String, Object>(Map.of("serviceId", serviceId, "concertIds", concertIds,
 				"concertKeys", concertIds.stream().map(AdminStatisticsRepository::metadataKey).distinct().toList(),
 				"threshold", RiskStatistics.ANOMALY_THRESHOLD));
-		jdbc.query("""
-				select p.concert_id, count(*) as users
-				from (select distinct e.user_id, JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId')) as concert_id
-					from behavior_event e join user_account u on u.user_id = e.user_id
+		// 모든 공연 ID가 128자 미만이면 생성 칼럼이 원문과 같으므로 인덱스만 읽는다.
+		boolean exact = concertIds.stream().allMatch(AdminStatisticsRepository::keyIsExact);
+		jdbc.query("select p.concert_id, count(*) as users from (select distinct e.user_id, "
+				+ (exact ? "e.meta_concert_id" : "JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId'))") + """
+				 as concert_id
+					from behavior_event e use index (behavior_event_index_22) join user_account u on u.user_id = e.user_id
 					where e.service_id = :serviceId and hex(e.service_id) = hex(:serviceId)
 					  and hex(u.service_id) = hex(:serviceId) and e.event_type = 'BOOKING_ATTEMPT'
 					  and e.meta_concert_id in (:concertKeys)
-					  and JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId')) in (:concertIds)
-				""" + STARTED + """
+				""" + (exact ? "" : "  and JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.concertId')) in (:concertIds)\n") + STARTED + """
 				) p join user_account u on u.user_id = p.user_id
 				""" + LATEST_ASSESSMENT + """
 				where a.anomaly_score >= :threshold group by p.concert_id
@@ -250,15 +267,15 @@ public class AdminStatisticsRepository {
 
 		Map<Long, Long> attempts = counts("select " + bucket.formatted("s.started_at") + """
 				 as bucket, count(*) as n
-				from (select e.user_id, JSON_UNQUOTE(JSON_EXTRACT(e.metadata,'$.attemptId')) as attempt_id,
+				from (select e.user_id, e.meta_attempt_id as attempt_id,
 						min(e.occurred_at) as started_at
-				""" + CONCERT_ATTEMPT_EVENTS + STARTED + " group by e.user_id, attempt_id) s where "
+				""" + concertAttemptEvents(concertId) + STARTED + " group by e.user_id, attempt_id) s where "
 				+ within.formatted("s.started_at") + " group by bucket", params);
 
 		Map<Long, Long> anomalies = counts("select " + bucket.formatted("a.assessed_at") + """
 				 as bucket, count(*) as n
 				from (select e.user_id, min(e.occurred_at) as first_at
-				""" + CONCERT_ATTEMPT_EVENTS + STARTED + """
+				""" + concertAttemptEvents(concertId) + STARTED + """
 				 group by e.user_id) f join risk_assessment a on a.user_id = f.user_id
 				where a.anomaly_score >= :threshold and a.assessed_at >= f.first_at and
 				""" + " " + within.formatted("a.assessed_at") + " group by bucket", params);
