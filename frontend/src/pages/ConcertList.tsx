@@ -3,7 +3,7 @@ import { Search } from 'lucide-react'
 import { api } from '../api/client'
 import type { Concert, PageResponse } from '../api/types'
 import { useApi } from '../hooks'
-import { Badge, COLOR, Empty, ErrorState, PageHead, Pager, Panel, RefreshButton, SkeletonRows } from '../ui'
+import { Badge, COLOR, Empty, ErrorState, PageHead, Pager, Panel, RefreshButton, Skeleton, SkeletonRows } from '../ui'
 import { dateTime, number } from '../utils'
 import type { Session } from '../utils'
 
@@ -22,16 +22,24 @@ export default function ConcertList({ session, onOpen }: Props) {
   const [page, setPage] = useState(0)
 
   // 이름 검색 · 정렬 · 페이지는 서버에서 처리합니다.
+  // 공연 기본 정보(이름 · 일시 · 장소)는 집계 없이 바로 받아 먼저 그리고,
+  // 이벤트 집계가 필요한 이상 탐지 사용자 수는 따로 받아 그 칸만 나중에 채웁니다.
+  const query = { page, size: SIZE, sort, name: name || undefined }
+  const deps = [session.adminKey, session.serviceId, page, sort, name]
   const list = useApi<PageResponse<Concert>>(
-    () => api.concerts(session.adminKey, session.serviceId, { page, size: SIZE, sort, name: name || undefined }),
-    [session.adminKey, session.serviceId, page, sort, name])
-  const data = list.data
+    () => api.concerts(session.adminKey, session.serviceId, { ...query, includeStatistics: 'false' }), deps)
+  const stats = useApi<PageResponse<Concert>>(
+    () => api.concerts(session.adminKey, session.serviceId, query), deps)
+  const data = list.data ?? stats.data
+  // 다시 불러오는 동안에는 이전 집계를 유지합니다. 페이지가 바뀌어 없는 공연은 로딩으로 표시됩니다.
+  const anomalies = new Map((stats.data?.content ?? []).map(c => [c.concertId, c.anomalyUserCount]))
+  const reload = () => { list.reload(); stats.reload() }
   const now = Date.now()
 
   return (
     <div className="stack">
       <PageHead title="공연 관리">
-        <RefreshButton onClick={list.reload} loading={list.loading} loadedAt={list.loadedAt} />
+        <RefreshButton onClick={reload} loading={list.loading || stats.loading} loadedAt={stats.loadedAt ?? list.loadedAt} />
       </PageHead>
 
       <Panel flush
@@ -52,12 +60,13 @@ export default function ConcertList({ session, onOpen }: Props) {
         foot={data && data.totalElements > 0
           ? <Pager page={data.page} totalPages={data.totalPages} totalElements={data.totalElements} hasNext={data.hasNext} onPage={setPage} unit="개" />
           : undefined}>
-        {list.error ? <ErrorState message={list.error} onRetry={list.reload} />
+        {!data && list.error ? <ErrorState message={list.error} onRetry={reload} />
           : !data ? <SkeletonRows rows={5} cols={5} />
           : !data.content.length ? (
             <Empty title={name ? '검색 결과가 없습니다' : '연동된 공연이 없습니다'}>
               {name ? `"${name}"이(가) 포함된 공연이 없습니다.` : '티켓팅 서비스가 공연을 등록하면 여기에 표시됩니다.'}</Empty>
-          ) : (
+          ) : (<>
+            {stats.error && <ErrorState inline message={`이상 탐지 사용자 수를 불러오지 못했습니다. ${stats.error}`} onRetry={stats.reload} />}
             <div className="tbl-wrap" style={{ opacity: list.loading ? 0.6 : 1 }}>
               <table className="tbl">
                 <thead><tr>
@@ -68,21 +77,23 @@ export default function ConcertList({ session, onOpen }: Props) {
                 <tbody>{data.content.map(c => {
                   const ended = new Date(c.endsAt).getTime() < now
                   const upcoming = new Date(c.startsAt).getTime() > now
+                  const anomaly = anomalies.get(c.concertId)
                   return (
                     <tr key={c.concertId}>
                       <td><b>{c.name}</b></td>
                       <td className="tnum muted">{dateTime(c.startsAt)} ~ {dateTime(c.endsAt)}</td>
                       <td className="muted">{c.venue || '—'}</td>
                       <td><Badge tone={ended ? 'muted' : upcoming ? 'neutral' : 'ok'}>{ended ? '종료' : upcoming ? '예정' : '진행 중'}</Badge></td>
-                      <td className="num">{c.anomalyUserCount == null ? <span className="na">—</span>
-                        : c.anomalyUserCount > 0 ? <b style={{ color: COLOR.dangerText }}>{number(c.anomalyUserCount)}명</b> : <span className="muted">0명</span>}</td>
+                      <td className="num" style={{ opacity: anomaly != null && stats.loading ? 0.6 : 1 }}>
+                        {anomaly == null ? (stats.loading ? <Skeleton w={48} style={{ marginLeft: 'auto' }} /> : <span className="na">—</span>)
+                          : anomaly > 0 ? <b style={{ color: COLOR.dangerText }}>{number(anomaly)}명</b> : <span className="muted">0명</span>}</td>
                       <td className="act"><button className="btn sm" onClick={() => onOpen(c.concertId, c.name)}>상세 조회</button></td>
                     </tr>
                   )
                 })}</tbody>
               </table>
             </div>
-          )}
+          </>)}
       </Panel>
     </div>
   )

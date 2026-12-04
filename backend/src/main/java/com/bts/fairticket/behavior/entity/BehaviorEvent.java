@@ -31,7 +31,9 @@ import com.bts.fairticket.user.entity.UserAccount;
 				@Index(name = "behavior_event_index_7", columnList = "service_id,booking_id"),
 				@Index(name = "behavior_event_index_19", columnList = "service_id,event_type,meta_payment_identifier,occurred_at"),
 				@Index(name = "behavior_event_index_20", columnList = "service_id,event_type,meta_ip_address,occurred_at"),
-				@Index(name = "behavior_event_index_21", columnList = "service_id,event_type,meta_concert_id")
+				@Index(name = "behavior_event_index_21", columnList = "service_id,event_type,meta_concert_id"),
+				@Index(name = "behavior_event_index_22", columnList = "service_id,event_type,meta_concert_id,user_id,"
+						+ "meta_attempt_id,meta_sequence,meta_stage,meta_status,occurred_at")
 		})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -78,6 +80,20 @@ public class BehaviorEvent {
 
 	@Column(name = "meta_concert_id", length = 128, insertable = false, updatable = false)
 	private String metaConcertId;
+
+	// 공연 통계가 metadata를 열지 않고 인덱스만으로 답하게 하는 생성 칼럼. 예매 시도 이벤트에서만 값이 있다.
+	@Column(name = "meta_attempt_id", length = 128, insertable = false, updatable = false)
+	private String metaAttemptId;
+
+	@Column(name = "meta_stage", length = 64, insertable = false, updatable = false)
+	private String metaStage;
+
+	@Column(name = "meta_status", length = 64, insertable = false, updatable = false)
+	private String metaStatus;
+
+	/** metadata.sequence를 문자열로 담는다. 비교할 때 CAST(... AS UNSIGNED). */
+	@Column(name = "meta_sequence", length = 32, insertable = false, updatable = false)
+	private String metaSequence;
 
 	public BehaviorEvent(UserAccount user, String serviceId, String externalEventId, String eventType,
 			String bookingId, String ticketId, LocalDateTime occurredAt, Map<String, Object> metadata) {

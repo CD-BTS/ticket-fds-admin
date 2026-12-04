@@ -19,8 +19,9 @@ public class AdminConcertController {
     @GetMapping
     public ApiResponse<PageResponse<com.bts.fairticket.concert.dto.ConcertListItemResponse>> list(
             @RequestParam @Size(max = 50) @Pattern(regexp = "\\S+") String serviceId,
+            @RequestParam(defaultValue = "true") boolean includeStatistics,
             @Valid @ModelAttribute ConcertQuery query, @RequestAttribute(ApiKeyFilter.ADMIN_ATTRIBUTE) AdminScope scope) {
-        return ApiResponse.success(concerts.list(serviceId, query, scope));
+        return ApiResponse.success(concerts.list(serviceId, query, scope, includeStatistics));
     }
 
     @GetMapping("/{concertId}")

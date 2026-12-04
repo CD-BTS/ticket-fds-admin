@@ -1130,6 +1130,7 @@ AI 평가 시도 이력. 성공한 평가뿐 아니라 데이터 부족 · INVAL
 
 - `name`: 공연 이름 부분 검색(대소문자 구분 없음). DB에서 걸러 `totalElements`에 반영됩니다.
 - 각 공연에 `anomalyUserCount`가 추가됐습니다.
+- `includeStatistics`(boolean, 기본값 `true`): `false`면 이벤트 집계를 건너뛰고 공연 기본 정보만 돌려줍니다. 이때 `anomalyUserCount`는 `null`입니다(0명과 다름). 관리자 화면은 `false`로 먼저 받아 공연명·일시를 그리고, 집계가 포함된 응답을 뒤이어 받습니다.
 
 ### GET /api/v1/admin/concerts/{concertId} (확장)
 

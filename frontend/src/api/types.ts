@@ -190,8 +190,8 @@ export interface Concert {
   startsAt: string
   endsAt: string
   venue: string
-  /** 그 공연에 예매를 시도한 사용자 중 최신 AI 이상 점수가 0.5 이상인 고유 사용자 수 (목록 응답에만 있음) */
-  anomalyUserCount?: number
+  /** 그 공연에 예매를 시도한 사용자 중 최신 AI 이상 점수가 0.5 이상인 고유 사용자 수 (목록 응답에만 있음. includeStatistics=false로 받으면 null) */
+  anomalyUserCount?: number | null
 }
 
 /**

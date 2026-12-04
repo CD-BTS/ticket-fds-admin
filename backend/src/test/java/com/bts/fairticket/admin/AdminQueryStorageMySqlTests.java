@@ -508,6 +508,12 @@ class AdminQueryStorageMySqlTests {
 				.andExpect(jsonPath("$.data.totalElements").value(2))
 				.andExpect(jsonPath("$.data.content[1].concertId").value("c-2"))
 				.andExpect(jsonPath("$.data.content[1].anomalyUserCount").value(1)); // outsider
+		// includeStatistics=false: 같은 목록을 집계 없이 돌려준다. 0이 아니라 null이다.
+		admin(get("/api/v1/admin/concerts").param("serviceId", SERVICE).param("sort", "concertId,asc")
+				.param("includeStatistics", "false"))
+				.andExpect(jsonPath("$.data.totalElements").value(2))
+				.andExpect(jsonPath("$.data.content[1].concertId").value("c-2"))
+				.andExpect(jsonPath("$.data.content[1].anomalyUserCount").value(nullValue()));
 		mvc.perform(get("/api/v1/admin/concerts").param("serviceId", SERVICE).header("X-API-Key", OTHER_ADMIN))
 				.andExpect(status().isForbidden());
 		// 공연별 사용자: 같은 검색 · 정렬 조건을 쓴다.

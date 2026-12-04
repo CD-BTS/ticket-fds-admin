@@ -59,9 +59,19 @@ public class ConcertService {
         return require(serviceId, concertId);
     }
 
-    public PageResponse<ConcertListItemResponse> list(String serviceId, ConcertQuery query, AdminScope scope) {
+    /**
+     * includeStatistics가 false면 이벤트 집계를 건너뛰고 공연 기본 정보만 돌려준다(anomalyUserCount는 null).
+     * 화면이 공연명·일시를 먼저 그리고 집계는 뒤이어 받을 수 있게 하기 위한 것이다.
+     */
+    public PageResponse<ConcertListItemResponse> list(String serviceId, ConcertQuery query, AdminScope scope,
+            boolean includeStatistics) {
         scope.restrict(serviceId);
         var page = repository.list(serviceId, query);
+        if (!includeStatistics) {
+            return PageResponse.of(page.content().stream()
+                    .map(concert -> ConcertListItemResponse.from(concert, null))
+                    .toList(), page.page(), page.size(), page.totalElements());
+        }
         // 페이지의 공연들을 한 번의 쿼리로 집계한다.
         Map<String, Long> anomalies = statistics.anomalyUsersByConcert(serviceId,
                 page.content().stream().map(ConcertResponse::concertId).toList());
