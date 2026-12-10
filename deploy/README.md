@@ -6,7 +6,7 @@ BTS API, AI 서버, 관리자 화면을 한 서버에 Docker Compose로 띄우�
 
 ```
 고객사 서버 ──https://api.<도메인>──┐            (서비스 키, X-API-Key)
-관리자 ─────https://admin.<도메인>──┤            (ADMIN_ALLOW_IPS만)
+관리자 ─────https://admin.<도메인>──┤            (ADMIN_ALLOW_IPS, 관리자 키)
                                     ▼
                     proxy (nginx: TLS, 호스트 이름별 라우팅) ── 80/443
                      │ api   → bts (/api/v1/admin/은 404)
@@ -46,6 +46,18 @@ BTS API, AI 서버, 관리자 화면을 한 서버에 Docker Compose로 띄우�
   | 80 | 전체 (인증서 발급·갱신) |
   | 443 | 전체, 또는 고객사 서버 IP와 운영자 IP만 |
 
+  서버를 Dual-stack(IPv4·IPv6)으로 만들었다면 IPv6 방화벽에도 80/443을 같은 기준으로 엽니다.
+
+**AWS Lightsail 예 (현재 운영 서버):** Seoul 리전, Linux/Unix → OS Only → Ubuntu 24.04, 4GB 플랜.
+- SSH 사용자는 `ubuntu`입니다. 아래 명령 중 `apt`, `certbot`, `docker`, `./generate-secrets.sh`, `./service-key.sh`는 `sudo`로 실행합니다.
+- 인스턴스의 Networking 탭에서 Static IP를 붙이고(붙이지 않으면 재시작할 때 IP가 바뀜), IPv4·IPv6 Firewall에 HTTP(80)·HTTPS(443)를 추가합니다. 서버 안의 ufw는 꺼져 있습니다.
+- 스왑이 없으므로 처음에 만듭니다.
+  ```sh
+  sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+  ```
+- 자동 스냅샷을 켜 둡니다. `deploy/.env`(특히 `BTS_PSEUDONYM_KEY`)가 서버에만 있으므로, 서버를 잃으면 스냅샷이 유일한 복구 수단입니다.
+
 ## 배포 절차
 
 1. **비밀값 생성:** `deploy/.env`를 새 난수로 만듭니다. 이미 있으면 덮어쓰지 않습니다.
@@ -55,6 +67,7 @@ BTS API, AI 서버, 관리자 화면을 한 서버에 Docker Compose로 띄우�
    ```
    - **관리자 키 원문은 이때 한 번만 출력됩니다.** 파일에는 해시만 저장되므로 출력된 키를 안전한 곳에 보관합니다.
    - 허용 IP를 비우면 관리자 화면은 SSH 터널로만 접속할 수 있습니다. 나중에 `.env`의 `ADMIN_ALLOW_IPS`를 바꾸고 `docker compose up -d proxy`로 적용합니다.
+   - **누구나 관리자 화면에 접속하게 하려면** 허용 IP를 `0.0.0.0/0,::/0`으로 둡니다(현재 운영 설정). 접속 주소 제한만 풀리고, 로그인과 관리자 API에는 여전히 관리자 키가 필요합니다. 관리자 키는 256비트 난수라 추측으로 맞힐 수 없지만, 전체 관리자 키는 모든 서비스의 데이터를 볼 수 있으므로 다른 사람에게 나눠 주지 않습니다. 특정 서비스만 보여 줄 키는 아래 `BTS_ADMIN_API_KEYS` 설명을 따릅니다.
    - `deploy/.env`는 DB 백업과 함께 보관합니다. `BTS_PSEUDONYM_KEY`를 잃거나 바꾸면 기존 데이터의 결제 식별자·IP 토큰과 일치하지 않습니다.
 2. **인증서:** 두 이름을 담은 인증서 하나를 `deploy/certs/fullchain.pem`, `deploy/certs/privkey.pem`에 둡니다. `certs/`는 커밋되지 않습니다.
    ```sh
@@ -81,7 +94,9 @@ BTS API, AI 서버, 관리자 화면을 한 서버에 Docker Compose로 띄우�
    curl -s -o /dev/null -w '%{http_code}\n' -H "X-API-Key: <서비스 키>" $U  # 404 USER_NOT_FOUND: 키 인증 통과(없는 사용자)
    ```
 6. **관리자 화면:** 허용한 IP에서 `https://admin.example.com`, 또는 로컬 PC에서 `ssh -L 8088:127.0.0.1:8088 <서버>` 후 `http://localhost:8088`.
-   1단계의 관리자 키로 로그인합니다.
+   서비스 ID에는 볼 고객사의 서비스 ID(4단계에서 발급한 값, 예: `demo-ticketing`)를, 관리자 키에는 1단계의 키를 넣습니다.
+   다른 서비스 ID를 넣어도 로그인은 되지만 그 서비스의 데이터가 없으면 빈 화면입니다.
+7. **인증서 자동 갱신:** 아래 "운영"의 갱신 훅을 설치합니다.
 
 업데이트: 두 저장소를 `git pull`한 뒤 `docker compose up -d --build`. DB 구조가 바뀌었다면 아래 "기존 DB 옮기기"의 마이그레이션을 먼저 적용합니다.
 
@@ -109,7 +124,7 @@ BTS API, AI 서버, 관리자 화면을 한 서버에 Docker Compose로 띄우�
 |---|---|
 | `API_SERVER_NAME` | 고객사가 호출하는 API 도메인 |
 | `ADMIN_SERVER_NAME` | 관리자 화면 도메인 |
-| `ADMIN_ALLOW_IPS` | 관리자 화면 도메인에 접속할 수 있는 IP/CIDR (쉼표 구분). 비우면 도메인으로는 아무도 접속할 수 없습니다 |
+| `ADMIN_ALLOW_IPS` | 관리자 화면 도메인에 접속할 수 있는 IP/CIDR (쉼표 구분). 비우면 도메인으로는 아무도 접속할 수 없습니다. `0.0.0.0/0,::/0`이면 전체 공개(관리자 키는 계속 필요) |
 | `HTTP_PORT`, `HTTPS_PORT` | 공개 포트 (기본 80, 443) |
 | `ADMIN_PORT` | SSH 터널용 관리자 화면 포트, 127.0.0.1에만 게시 (기본 8088) |
 | `AI_REPO` | ticket-fds-ai 저장소 경로 |
@@ -128,12 +143,25 @@ compose가 고정으로 넣는 값: `AI_ENABLED=true`(BTS가 1분마다 AI 평�
 
 ## 운영
 
-**인증서 갱신:** standalone 방식은 80 포트가 필요하므로 갱신하는 동안 proxy를 멈춥니다. 처음에는 `--dry-run`으로 확인합니다.
+**인증서 갱신:** Ubuntu의 certbot 패키지는 `certbot.timer`로 하루 두 번 갱신을 시도하고, 만료 30일 전부터 실제로 갱신합니다. standalone 방식은 80 포트가 필요하므로 갱신 훅으로 그동안 proxy를 멈추고, 새 인증서를 `deploy/certs/`로 복사합니다. 훅은 `/etc/letsencrypt/renewal-hooks/`에 두면 타이머가 실행하는 갱신에도 적용됩니다. root로 한 번 설치합니다.
 ```sh
 D=/opt/CD-BTS/ticket-fds-admin/deploy   # 실제 경로
-certbot renew --pre-hook "docker compose -f $D/compose.yaml stop proxy" \
-  --post-hook "cp /etc/letsencrypt/live/api.example.com/*.pem $D/certs/ && docker compose -f $D/compose.yaml start proxy"
+NAME=api.example.com                    # /etc/letsencrypt/live/ 아래 인증서 폴더 이름
+cat > /etc/letsencrypt/renewal-hooks/pre/stop-proxy.sh <<EOF
+#!/bin/sh
+docker compose -f $D/compose.yaml stop proxy
+EOF
+cat > /etc/letsencrypt/renewal-hooks/post/copy-and-start.sh <<EOF
+#!/bin/sh
+cp -L /etc/letsencrypt/live/$NAME/fullchain.pem /etc/letsencrypt/live/$NAME/privkey.pem $D/certs/
+chmod 600 $D/certs/privkey.pem
+docker compose -f $D/compose.yaml start proxy
+EOF
+chmod 755 /etc/letsencrypt/renewal-hooks/pre/stop-proxy.sh /etc/letsencrypt/renewal-hooks/post/copy-and-start.sh
+systemctl enable --now certbot.timer
+certbot renew --dry-run    # "all simulated renewals succeeded" 확인. 시작 전에 최대 몇 분 무작위로 기다립니다
 ```
+갱신하는 동안(1분 안팎) API와 관리자 화면이 응답하지 않습니다. 훅이 출력하는 compose 진행 메시지는 certbot이 "error output"으로 표시하지만 오류가 아닙니다.
 
 **백업:**
 ```sh
