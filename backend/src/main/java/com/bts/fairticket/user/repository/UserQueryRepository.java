@@ -66,14 +66,20 @@ public class UserQueryRepository {
 					.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
 		}
 		if (concertId != null) {
+			// 공연 참여자: 그 공연의 예매 시도를 시작(STARTED/ENTERED)한 사용자 (#89).
+			// metadata JSON을 열지 않고 생성 칼럼(behavior_event_index_22)만 읽어 참여자 user_id를 먼저 좁힌 뒤 사용자와 조인한다.
+			// - 생성 칼럼은 utf8mb4_bin이라 '='가 대소문자 · 악센트를 구분한다. JSON_UNQUOTE 결과도 utf8mb4_bin이므로
+			//   단계 · 상태 조건은 metadata 원문 비교와 결과가 같다(둘 다 64자보다 짧은 상수와 비교한다).
+			// - 공연 ID는 최대 50자(concert.concert_id, 요청 검증)라 생성 칼럼의 128자 절단에 걸리지 않는다.
+			//   그래서 metadata 원문을 다시 확인하지 않는다.
+			// - utf8mb4_bin도 PAD SPACE라 '='는 끝 공백만 다른 값('c1'과 'c1 ')을 같다고 본다. 기존 조건의 hex 비교가
+			//   이를 걸러냈으므로 생성 칼럼의 hex 비교는 남긴다. 인덱스에 있는 값으로 계산해 행을 읽지 않는다.
 			where.append(" ").append("""
-			    and exists (select e.eventId from BehaviorEvent e where e.user.userId = u.userId
-			    and e.serviceId = u.serviceId and function('hex', e.serviceId) = function('hex', u.serviceId)
+			    and u.userId in (select e.user.userId from BehaviorEvent e
+			    where e.serviceId = u.serviceId and function('hex', e.serviceId) = function('hex', u.serviceId)
 			    and e.eventType = 'BOOKING_ATTEMPT'
-			    and function('JSON_UNQUOTE', function('JSON_EXTRACT', e.metadata, '$.concertId')) = :concertId
-			    and function('hex', function('JSON_UNQUOTE', function('JSON_EXTRACT', e.metadata, '$.concertId'))) = function('hex', :concertId)
-			    and function('JSON_UNQUOTE', function('JSON_EXTRACT', e.metadata, '$.stage')) = 'STARTED'
-			    and function('JSON_UNQUOTE', function('JSON_EXTRACT', e.metadata, '$.status')) = 'ENTERED')
+			    and e.metaConcertId = :concertId and function('hex', e.metaConcertId) = function('hex', :concertId)
+			    and e.metaStage = 'STARTED' and e.metaStatus = 'ENTERED')
 			    """);
 			parameters.put("concertId", concertId);
 		}
